@@ -634,8 +634,17 @@ X_RESULT XSession::LeaveSession(XGI_SESSION_MANAGE* data) {
     const uint64_t session_id = session_id_;
     const auto xbox_live_api = kernel_state()->GetXboxLiveAPI();
 
-    kernel_state()->Dispatch([xbox_live_api, session_id, xuids]() {
+    // Check if this was the last member leaving
+    const bool is_last_member = GetMembersCount() == 0;
+
+    kernel_state()->Dispatch([xbox_live_api, session_id, xuids, is_last_member]() {
       xbox_live_api->SessionLeaveRemote(session_id, xuids);
+
+      // If this was the last member, delete the session on the server
+      if (is_last_member) {
+        XELOGI("Last member left session {:016X}, deleting session on server", session_id);
+        xbox_live_api->DeleteSession(session_id);
+      }
     });
   }
 
