@@ -37,6 +37,8 @@ def find_vulkan_tools():
     if vulkan_sdk:
         bin_dir = os.path.join(vulkan_sdk, "bin")
         if os.path.isdir(bin_dir):
+            # Add bin_dir to PATH so subprocesses can find the tools
+            os.environ["PATH"] = bin_dir + os.pathsep + os.environ.get("PATH", "")
             return (
                 os.path.join(bin_dir, "glslangValidator"),
                 os.path.join(bin_dir, "spirv-opt"),
@@ -58,12 +60,14 @@ def parse_stage(filename):
 
 
 def main():
-    if len(sys.argv) != 3:
-        print(f"Usage: {sys.argv[0]} <input_path> <output_path>", file=sys.stderr)
+    if len(sys.argv) < 3 or len(sys.argv) > 4:
+        print(f"Usage: {sys.argv[0]} <input_path> <output_path> [vulkan_sdk]", file=sys.stderr)
         return 1
 
     input_path = sys.argv[1]
     output_path = sys.argv[2]
+    if len(sys.argv) == 4:
+        os.environ["VULKAN_SDK"] = sys.argv[3]
 
     src_name = os.path.basename(input_path)
     src_dir = os.path.dirname(input_path)

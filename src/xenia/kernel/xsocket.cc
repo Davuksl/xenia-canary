@@ -15,7 +15,9 @@
 #include "xenia/base/platform.h"
 #include "xenia/kernel/host_transport.h"
 #include "xenia/kernel/kernel_state.h"
+#include "xenia/kernel/relay_transport.h"
 #include "xenia/kernel/util/net_utils.h"
+#include "xenia/kernel/XLiveAPI.h"
 #include "xenia/kernel/xam/xam_module.h"
 #include "xenia/kernel/xboxkrnl/xboxkrnl_threading.h"
 
@@ -132,11 +134,40 @@ int XSocket::Initialize(AddressFamily af, Type type, Protocol proto) {
     proto_ = X_IPPROTO_TCP;
   }
 
-  if (!transport_->Open(af ? af : X_AF_INET, type_, proto_)) {
-    return X_SOCKET_ERROR;
+  // Check if we should use relay transport
+  auto xbox_live_api = kernel_state()->GetXboxLiveAPI();
+  if (xbox_live_api->IsRelayEnabled() && type_ == X_SOCK_DGRAM) {
+    // Use relay transport for UDP sockets (P2P game traffic)
+    auto relay_transport = std::make_unique<RelayTransport>();
+    if (relay_transport->Open(af ? af : X_AF_INET, type_, proto_)) {
+      transport_ = std::move(relay_transport);
+      XELOGNET("Created relay transport for UDP socket");
+    } else {
+      XELOGW("Failed to create relay transport, falling back to direct");
+      if (!transport_->Open(af ? af : X_AF_INET, type_, proto_)) {
+        return X_SOCKET_ERROR;
+      }
+    }
+  } else {
+    if (!transport_->Open(af ? af : X_AF_INET, type_, proto_)) {
+      return X_SOCKET_ERROR;
+    }
   }
 
   return X_ERROR_SUCCESS;
+}
+
+void XSocket::ConfigureRelay(const std::string& relay_ip, uint16_t relay_port,
+                             const std::string& token, const XNKID& session_id) {
+  // Try to cast transport to RelayTransport
+  auto relay_transport = dynamic_cast<RelayTransport*>(transport_.get());
+  if (relay_transport) {
+    relay_transport->SetRelayConfig(relay_ip, relay_port, token, session_id);
+    XELOGNET("Configured relay for socket: {}:{} session={:016x}",
+             relay_ip, relay_port, session_id.as_uintBE64());
+  } else {
+    XELOGNET("Socket transport is not RelayTransport, relay not configured");
+  }
 }
 
 int XSocket::Close() {
@@ -366,6 +397,34 @@ int XSocket::Connect(const XSOCKADDR_IN* name, int name_len) {
   }
 
   sockaddr addr = sa_in.to_host();
+
+  // Check if we have relay info for this target IP
+  uint32_t target_ip = ntohl(name->address_ip.s_addr);
+  std::string relay_ip;
+  uint16_t relay_port = 0;
+  std::string relay_token;
+  XNKID session_id = {};
+
+  // Look up session ID for this IP from XNet cache
+  {
+    std::lock_guard lock(XLiveAPI::xnaddrCacheMutex);
+    auto it = XLiveAPI::sessionIdCache.find(target_ip);
+    if (it != XLiveAPI::sessionIdCache.end()) {
+      session_id = XNKID{};
+      uint64_t session_id_be = xe::byte_swap(it->second);
+      std::memcpy(session_id.ab, &session_id_be, 8);
+    }
+  }
+
+  // If we have a session ID, check for relay info
+  if (session_id.as_uintBE64() != 0) {
+    if (kernel_state()->GetSessionRelayInfo(session_id.as_uintBE64(), &relay_ip, &relay_port, &relay_token)) {
+      // Configure relay on this socket
+      ConfigureRelay(relay_ip, relay_port, relay_token, session_id);
+      XELOGNET("Configured relay for connection to {}:{} via session {:016x}",
+               ip_to_string(name->address_ip), ntohs(name->address_port), session_id.as_uintBE64());
+    }
+  }
 
   int ret = transport_->Connect(&addr);
 

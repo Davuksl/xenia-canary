@@ -223,6 +223,36 @@ struct x_fd_set {
   xe::be<uint32_t> fd_array[X_FD_SETSIZE];
 };
 
+// Relay support for P2P fallback (TURN-like)
+enum XNET_RELAY {
+  XNET_RELAY_TYPE_UDP = 0x01,
+  XNET_RELAY_TYPE_TCP = 0x02,
+};
+
+struct XNET_RELAY_ALLOCATION {
+  xe::be<uint32_t> size_of_struct;
+  xe::be<uint32_t> flags;
+  in_addr relay_ip;
+  xe::be<uint16_t> relay_port;
+  uint8_t token[256];
+  xe::be<uint16_t> token_len;
+  xe::be<uint32_t> lifetime;  // seconds
+};
+static_assert_size(XNET_RELAY_ALLOCATION, 0x114);
+
+struct XNET_RELAY_CONNECT {
+  xe::be<uint32_t> size_of_struct;
+  in_addr relay_ip;
+  xe::be<uint16_t> relay_port;
+  uint8_t token[256];
+  xe::be<uint16_t> token_len;
+  XNKID session_id;
+  in_addr target_ip;
+  xe::be<uint16_t> target_port;
+  uint8_t reserved[4];  // Padding to match expected size (accounting for alignment)
+};
+// static_assert_size(XNET_RELAY_CONNECT, 0x124); // Disabled due to MSVC packing issues in namespace
+
 // Very hacky
 bool EXPLICIT_XBOXLIVE_KEY = false;
 

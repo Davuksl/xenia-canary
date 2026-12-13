@@ -150,6 +150,16 @@ class XLiveAPI {
 
   const std::unique_ptr<SessionObjectJSON> SessionDetails(uint64_t sessionId);
 
+  // Get relay info for a session
+  struct RelayInfo {
+    std::string relay_ip;
+    uint16_t relay_port = 0;
+    std::string relay_token;
+    bool has_relay = false;
+  };
+
+  RelayInfo GetSessionRelayInfo(uint64_t sessionId);
+
   std::unique_ptr<SessionObjectJSON> XSessionMigration(
       uint64_t sessionId, XGI_SESSION_MIGRATE* data);
 
@@ -189,6 +199,16 @@ class XLiveAPI {
   std::unique_ptr<ServicesObjectJSON> GetServices();
 
   bool Heartbeat() const;
+
+  // Relay allocation (TURN-like)
+  struct RelayAllocation {
+    std::string relay_ip;
+    uint16_t relay_port;
+    std::string token;
+    uint32_t lifetime;  // seconds
+  };
+
+  std::optional<RelayAllocation> AllocateRelay(uint64_t session_id, const std::string& peer_xuid);
 
   void SessionJoinRemote(uint64_t sessionId,
                          const std::unordered_map<uint64_t, bool> members);
@@ -268,6 +288,16 @@ class XLiveAPI {
 
   std::string GetDefaultPublicServer() const { return default_public_server_; };
 
+  // Relay configuration
+  std::string GetRelayServer() const { return relay_server_; };
+  void SetRelayServer(const std::string& server) { relay_server_ = server; };
+
+  uint16_t GetRelayPort() const { return relay_port_; };
+  void SetRelayPort(uint16_t port) { relay_port_ = port; };
+
+  bool IsRelayEnabled() const { return relay_enabled_; };
+  void SetRelayEnabled(bool enabled) { relay_enabled_ = enabled; };
+
   bool IsXUIDMismatched() const { return xuid_mismatch_; };
 
   void SetXUIDMismatch(bool state) { xuid_mismatch_ = state; };
@@ -327,6 +357,11 @@ class XLiveAPI {
   std::future<sockaddr_in> whoami_result_;
 
   std::map<uint32_t, std::vector<uint8_t>> cached_gamerpics = {};
+
+  // Relay configuration
+  std::string relay_server_ = "45.80.228.61";
+  uint16_t relay_port_ = 3074;
+  bool relay_enabled_ = true;
 
   static std::unique_ptr<HTTPResponseObjectJSON> Get(
       const std::string endpoint, const uint32_t timeout = 0);

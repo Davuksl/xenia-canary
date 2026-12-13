@@ -6,6 +6,10 @@ else()
   target_include_directories(xenia-gpu-null PRIVATE
     ${PROJECT_SOURCE_DIR}/third_party/Vulkan-Headers/include
   )
-  target_link_libraries(xenia-gpu-null PUBLIC xenia-base xenia-gpu xenia-ui xenia-ui-vulkan xxhash)
+  target_link_libraries(xenia-gpu-null PUBLIC xenia-base xenia-gpu xenia-ui xxhash)
+  if(XENIA_UI_VULKAN)
+    target_link_libraries(xenia-gpu-null PUBLIC xenia-ui-vulkan)
+    target_compile_definitions(xenia-gpu-null PRIVATE XENIA_UI_VULKAN)
+  endif()
 endif()
 xe_target_defaults(xenia-gpu-null)

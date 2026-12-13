@@ -219,33 +219,17 @@ function(xe_shader_rules_spirv target shader_dir)
     "${shader_dir}/*.xesl" "${shader_dir}/*.glsl"
     "${shader_dir}/*.xesli" "${shader_dir}/*.glsli")
   set(_stamp "${CMAKE_CURRENT_BINARY_DIR}/${target}_spirv.stamp")
-  set(_script "${PROJECT_SOURCE_DIR}/tools/build/compile_shader_spirv.py")
-  set(_valid_stages vs hs ds gs ps cs)
-  set(_commands)
+  set(_script "${PROJECT_SOURCE_DIR}/tools/build/compile_all_shaders_spirv.py")
   set(_bytecode_dir "${shader_dir}/bytecode/vulkan_spirv")
-  list(APPEND _commands COMMAND ${CMAKE_COMMAND} -E make_directory "${_bytecode_dir}")
-  foreach(src ${_sources})
-    get_filename_component(_name ${src} NAME)
-    string(REGEX REPLACE "\\.[^.]+$" "" _basename "${_name}")
-    string(REPLACE "." "_" _id "${_basename}")
-    string(LENGTH "${_id}" _len)
-    if(_len LESS 3)
-      continue()
-    endif()
-    math(EXPR _s "${_len} - 2")
-    string(SUBSTRING "${_id}" ${_s} 2 _stage)
-    if(NOT _stage IN_LIST _valid_stages)
-      continue()
-    endif()
-    list(APPEND _commands COMMAND ${Python3_EXECUTABLE} "${_script}" "${src}" "${_bytecode_dir}/${_id}.h")
-  endforeach()
+
   add_custom_command(
     OUTPUT "${_stamp}"
-    ${_commands}
+    COMMAND ${Python3_EXECUTABLE} "${_script}" "${shader_dir}" "${_bytecode_dir}" "${VULKAN_SDK}"
     COMMAND ${CMAKE_COMMAND} -E touch "${_stamp}"
     DEPENDS ${_sources} "${_script}"
     COMMENT "Compiling SPIR-V shaders for ${target}..."
     VERBATIM
+    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
   )
   add_custom_target(${target}-spirv-shaders DEPENDS "${_stamp}")
   add_dependencies(${target} ${target}-spirv-shaders)

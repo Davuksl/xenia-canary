@@ -61,6 +61,16 @@ DEFINE_int32(discord_presence_user_index, 0,
              "User profile index used for Discord rich presence [0, 3].",
              "Live");
 
+// Relay configuration
+DEFINE_string(relay_server, "45.80.228.61",
+              "Relay server IP address for P2P fallback", "Live");
+
+DEFINE_int32(relay_port, 3074,
+             "Relay server UDP port for P2P fallback", "Live");
+
+DEFINE_bool(relay_enabled, true,
+            "Enable P2P relay fallback for double NAT scenarios", "Live");
+
 using namespace rapidjson;
 
 // TODO:
@@ -75,6 +85,11 @@ XLiveAPI::XLiveAPI() {
   if (cvars::network_mode == NETWORK_MODE::OFFLINE) {
     initialized_ = InitState::Failed;
   }
+
+  // Initialize relay settings from cvars
+  relay_server_ = cvars::relay_server;
+  relay_port_ = static_cast<uint16_t>(cvars::relay_port);
+  relay_enabled_ = cvars::relay_enabled;
 
   PrintLibcurlDetails();
 }
@@ -1247,9 +1262,43 @@ const std::unique_ptr<SessionObjectJSON> XLiveAPI::SessionDetails(
 
   session = response->Deserialize<SessionObjectJSON>();
 
+  // Add relay info if enabled and session doesn't have it
+  if (relay_enabled_ && session && !session->HasRelay()) {
+    session->RelayIP(relay_server_);
+    session->RelayPort(relay_port_);
+    // Generate a simple token based on session ID
+    std::string token = fmt::format("{:016x}", sessionId);
+    session->RelayToken(token);
+    XELOGI("Added relay info to session: {}:{}", relay_server_, relay_port_);
+  }
+
   XELOGI("Requesting Session Details.");
 
   return session;
+}
+
+XLiveAPI::RelayInfo XLiveAPI::GetSessionRelayInfo(uint64_t sessionId) {
+  RelayInfo info;
+
+  if (!relay_enabled_) {
+    return info;
+  }
+
+  auto session = SessionDetails(sessionId);
+  if (session && session->HasRelay()) {
+    info.relay_ip = session->RelayIP();
+    info.relay_port = session->RelayPort();
+    info.relay_token = session->RelayToken();
+    info.has_relay = true;
+  } else if (relay_enabled_) {
+    // Fallback to default relay config
+    info.relay_ip = relay_server_;
+    info.relay_port = relay_port_;
+    info.relay_token = fmt::format("{:016x}", sessionId);
+    info.has_relay = true;
+  }
+
+  return info;
 }
 
 std::unique_ptr<SessionObjectJSON> XLiveAPI::XSessionMigration(
@@ -1605,6 +1654,15 @@ void XLiveAPI::XSessionCreate(uint64_t sessionId, XGI_SESSION_CREATE* data) {
   session.MacAddress(GetConsoleMacAddress().to_string());
   session.Port(GetPlayerPort());
 
+  // Add relay info for P2P fallback
+  if (relay_enabled_) {
+    session.RelayIP(relay_server_);
+    session.RelayPort(relay_port_);
+    std::string token = fmt::format("{:016x}", sessionId);
+    session.RelayToken(token);
+    XELOGI("Added relay info to new session: {}:{}", relay_server_, relay_port_);
+  }
+
   if (matchmaking_queries_base64.has_value()) {
     session.XLast(matchmaking_queries_base64.value());
   }
@@ -1827,6 +1885,24 @@ void XLiveAPI::ResetTitleState() {
   xlsp_servers_cached_ = false;
   xlsp_servers_.clear();
   qos_payload_cache_.clear();
+}
+
+std::optional<XLiveAPI::RelayAllocation> XLiveAPI::AllocateRelay(
+    uint64_t session_id, const std::string& peer_xuid) {
+  if (!relay_enabled_) {
+    return std::nullopt;
+  }
+
+  // For now, return static relay info
+  // In the future, this could call the relay server API to get dynamic allocations
+  RelayAllocation allocation;
+  allocation.relay_ip = relay_server_;
+  allocation.relay_port = relay_port_;
+  allocation.token = fmt::format("{:016x}:{}", session_id, peer_xuid);
+  allocation.lifetime = 3600;  // 1 hour
+
+  XELOGI("Allocated relay for session {:016x}: {}:{}", session_id, allocation.relay_ip, allocation.relay_port);
+  return allocation;
 }
 
 std::unique_ptr<ServicesObjectJSON> XLiveAPI::GetServices() {

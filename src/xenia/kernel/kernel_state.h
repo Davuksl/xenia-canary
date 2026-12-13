@@ -232,6 +232,13 @@ class KernelState {
 
   XLiveAPI* GetXboxLiveAPI() const;
 
+  // Session relay info management
+  void SetSessionRelayInfo(uint64_t session_id, const std::string& relay_ip,
+                           uint16_t relay_port, const std::string& relay_token);
+  bool GetSessionRelayInfo(uint64_t session_id, std::string* relay_ip,
+                           uint16_t* relay_port, std::string* relay_token) const;
+  void ClearSessionRelayInfo(uint64_t session_id);
+
   std::bitset<4> GetConnectedUsers() const;
 
   // Access must be guarded by the global critical region.
@@ -431,6 +438,16 @@ class KernelState {
   bool has_notified_startup_ = false;
   bool has_notified_live_startup_ = false;
   bool has_notified_xmp_startup_ = false;
+
+  // Relay info for active sessions (session_id -> relay_info)
+  struct SessionRelayInfo {
+    std::string relay_ip;
+    uint16_t relay_port = 0;
+    std::string relay_token;
+    XNKID session_id = {};
+  };
+  std::unordered_map<uint64_t, SessionRelayInfo> session_relay_info_;
+  mutable std::mutex session_relay_info_mutex_;
 
   object_ref<UserModule> executable_module_;
   std::vector<object_ref<KernelModule>> kernel_modules_;

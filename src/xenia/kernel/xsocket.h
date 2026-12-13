@@ -20,6 +20,7 @@
 #include "xenia/base/byte_order.h"
 #include "xenia/kernel/socket_transport.h"
 #include "xenia/kernel/xobject.h"
+#include "xenia/kernel/xnet.h"
 
 namespace xe {
 namespace kernel {
@@ -54,6 +55,8 @@ enum X_WSA_ERROR : uint32_t {
   X_WSAETIMEDOUT = 10060,
   X_WSAECONNREFUSED = 10061,
   X_WSAEHOSTUNREACH = 10065,
+  X_WSAENETUNREACH = 10051,
+  X_WSAEOPNOTSUPP = 10045,
   X_WSASYSNOTREADY = 10091,
   X_WSAVERNOTSUPPORTED = 10092,
   X_WSANOTINITIALISED = 10093,
@@ -233,6 +236,10 @@ class XSocket : public XObject {
                               xe::be<uint32_t>* flags_ptr);
 
   int WSACancelOverlappedIO();
+
+  // Configure relay for this socket (used when joining a session)
+  void ConfigureRelay(const std::string& relay_ip, uint16_t relay_port,
+                      const std::string& token, const XNKID& session_id);
 
   static uint32_t XWSAGetLastError();
   static void XWSASetLastError(uint32_t error);

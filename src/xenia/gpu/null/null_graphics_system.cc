@@ -9,8 +9,8 @@
 
 #include "xenia/gpu/null/null_graphics_system.h"
 
-#include "xenia/gpu/null//null_command_processor.h"
-#if !XE_PLATFORM_MAC
+#include "xenia/gpu/null/null_command_processor.h"
+#if defined(XENIA_UI_VULKAN) && !XE_PLATFORM_MAC
 #include "xenia/ui/vulkan/vulkan_provider.h"
 #endif
 #include "xenia/xbox.h"
@@ -27,12 +27,12 @@ X_STATUS NullGraphicsSystem::Setup(cpu::Processor* processor,
                                    kernel::KernelState* kernel_state,
                                    ui::WindowedAppContext* app_context,
                                    bool with_presentation) {
-#if XE_PLATFORM_MAC
-  provider_ = nullptr;
-#else
+#if defined(XENIA_UI_VULKAN) && !XE_PLATFORM_MAC
   // This is a null graphics system, but we still setup vulkan because UI needs
   // it through us :|
   provider_ = xe::ui::vulkan::VulkanProvider::Create(false, with_presentation);
+#else
+  provider_ = nullptr;
 #endif
   return GraphicsSystem::Setup(processor, kernel_state, app_context,
                                with_presentation);

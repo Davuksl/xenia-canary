@@ -428,12 +428,12 @@ std::unique_ptr<gpu::GraphicsSystem> EmulatorApp::CreateGraphicsSystem() {
     return std::make_unique<gpu::null::NullGraphicsSystem>();
   }
   Factory<gpu::GraphicsSystem> factory;
-#if XE_PLATFORM_WIN32
+#if XE_PLATFORM_WIN32 && defined(XENIA_GPU_D3D12)
   factory.Add<gpu::d3d12::D3D12GraphicsSystem>("d3d12");
-#endif  // XE_PLATFORM_WIN32
-#if !XE_PLATFORM_MAC
+#endif  // XE_PLATFORM_WIN32 && XENIA_GPU_D3D12
+#if !XE_PLATFORM_MAC && defined(XENIA_GPU_VULKAN)
   factory.Add<gpu::vulkan::VulkanGraphicsSystem>("vulkan");
-#endif
+#endif  // !XE_PLATFORM_MAC && XENIA_GPU_VULKAN
   std::unique_ptr<gpu::GraphicsSystem> gpu_implementation =
       factory.Create(gpu_implementation_name);
   if (!gpu_implementation) {

@@ -50,6 +50,13 @@ target_compile_definitions(xenia-app PRIVATE
   CURL_STATICLIB
 )
 
+if(XENIA_GPU_D3D12)
+  target_compile_definitions(xenia-app PRIVATE XENIA_GPU_D3D12)
+endif()
+if(XENIA_GPU_VULKAN)
+  target_compile_definitions(xenia-app PRIVATE XENIA_GPU_VULKAN)
+endif()
+
 # Core libraries (all platforms)
 target_link_libraries(xenia-app PRIVATE
   xenia-apu
@@ -79,18 +86,13 @@ target_link_libraries(xenia-app PRIVATE
   xxhash
 )
 
+if(XENIA_GPU_VULKAN)
+  target_link_libraries(xenia-app PRIVATE xenia-gpu-vulkan)
+endif()
+
 target_link_libraries(xenia-app PRIVATE
   libcurl
 )
-
-# Vulkan/SPIR-V backends (not macOS)
-if(NOT APPLE)
-  target_link_libraries(xenia-app PRIVATE
-    xenia-gpu-vulkan
-    xenia-ui-vulkan
-    glslang-spirv
-  )
-endif()
 
 # Non-Android specific (always true for Windows/Linux)
 target_link_libraries(xenia-app PRIVATE
@@ -113,9 +115,7 @@ endif()
 if(WIN32)
   target_link_libraries(xenia-app PRIVATE
     xenia-apu-xaudio2
-    xenia-gpu-d3d12
     xenia-hid-xinput
-    xenia-ui-d3d12
   )
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   target_link_libraries(xenia-app PRIVATE

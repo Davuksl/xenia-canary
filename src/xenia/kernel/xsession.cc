@@ -221,6 +221,18 @@ X_RESULT XSession::CreateHostSession(XSESSION_INFO* session_info,
 
     kernel_state()->GetXboxLiveAPI()->XSessionCreate(session_id_,
                                                      &session_data);
+
+    // Set relay info for the new session
+    auto xbox_live_api = kernel_state()->GetXboxLiveAPI();
+    if (xbox_live_api->IsRelayEnabled()) {
+      auto relay_info = xbox_live_api->GetSessionRelayInfo(session_id_);
+      if (relay_info.has_relay) {
+        kernel_state()->SetSessionRelayInfo(session_id_, relay_info.relay_ip,
+                                            relay_info.relay_port, relay_info.relay_token);
+        XELOGI("Configured relay for new session {:016x}: {}:{}",
+               session_id_, relay_info.relay_ip, relay_info.relay_port);
+      }
+    }
   } else {
     assert_always();
   }
@@ -287,6 +299,9 @@ X_RESULT XSession::DeleteSession(XGI_SESSION_STATE* state) {
   if (IsHost() && IsXboxLiveSession()) {
     kernel_state()->GetXboxLiveAPI()->DeleteSession(session_id_);
   }
+
+  // Clear relay info
+  kernel_state()->ClearSessionRelayInfo(session_id_);
 
   kernel_state()->xam_state()->user_tracker()->RemoveOwnedSession(
       GetOwnerXUID(), handle());
@@ -476,6 +491,17 @@ X_RESULT XSession::JoinSession(XGI_SESSION_MANAGE* data) {
     kernel_state()->Dispatch([xbox_live_api, session_id, xuids]() {
       xbox_live_api->SessionPreJoin(session_id, xuids);
     });
+  }
+
+  // Configure relay info for this session
+  if (!IsOfflineSession() && xbox_live_api->IsRelayEnabled()) {
+    auto relay_info = xbox_live_api->GetSessionRelayInfo(session_id);
+    if (relay_info.has_relay) {
+      kernel_state()->SetSessionRelayInfo(session_id, relay_info.relay_ip,
+                                          relay_info.relay_port, relay_info.relay_token);
+      XELOGI("Configured relay for joined session {:016x}: {}:{}",
+             session_id, relay_info.relay_ip, relay_info.relay_port);
+    }
   }
 
   // XamUserAddRecentPlayer -> XPresenceSubscribe

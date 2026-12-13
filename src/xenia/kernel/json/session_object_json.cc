@@ -82,6 +82,19 @@ bool SessionObjectJSON::Deserialize(const rapidjson::Value& obj) {
     Port(obj["port"].GetInt());
   }
 
+  // Relay support
+  if (obj.HasMember("relayIp")) {
+    RelayIP(obj["relayIp"].GetString());
+  }
+
+  if (obj.HasMember("relayPort")) {
+    RelayPort(obj["relayPort"].GetInt());
+  }
+
+  if (obj.HasMember("relayToken")) {
+    RelayToken(obj["relayToken"].GetString());
+  }
+
   // GetDetails
   if (obj.HasMember("openPublicSlotsCount")) {
     OpenPublicSlotsCount(obj["openPublicSlotsCount"].GetInt());
@@ -159,6 +172,16 @@ bool SessionObjectJSON::Serialize(
 
   writer->String("xlast_src");
   writer->String(xlast_src_);
+
+  // Relay fields
+  if (HasRelay()) {
+    writer->String("relayIp");
+    writer->String(relay_ip_);
+    writer->String("relayPort");
+    writer->Uint(relay_port_);
+    writer->String("relayToken");
+    writer->String(relay_token_);
+  }
 
   writer->EndObject();
 
