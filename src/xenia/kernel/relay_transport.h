@@ -68,6 +68,12 @@ class RelayTransport final : public SocketTransport {
   // Check if currently using relay
   bool IsUsingRelay() const { return using_relay_; }
 
+  // Check if relay connection is established
+  bool IsRelayConnected() const { return relay_connected_.load(); }
+
+  // Static counter for active relay connections
+  static int GetActiveRelayCount();
+
  private:
   // Try to connect directly, fall back to relay on failure
   int ConnectWithFallback(const sockaddr* addr);

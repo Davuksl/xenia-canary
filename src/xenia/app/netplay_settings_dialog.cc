@@ -523,10 +523,31 @@ void NetplayStatusDialog::OnDraw(ImGuiIO& io) {
       upnp_state = "UPnP: Disabled";
     }
 
+    // Relay status
+    std::string relay_state;
+    if (xlive_api->IsRelayEnabled()) {
+      int active_relays = xlive_api->GetActiveRelayCount();
+      if (active_relays > 0) {
+        relay_state = fmt::format("Relay: Connected ({} active) - {}:{}",
+                                  active_relays,
+                                  xlive_api->GetRelayServer(),
+                                  xlive_api->GetRelayPort());
+      } else {
+        relay_state = fmt::format("Relay: Enabled (waiting for connection) - {}:{}",
+                                  xlive_api->GetRelayServer(),
+                                  xlive_api->GetRelayPort());
+      }
+    } else {
+      relay_state = "Relay: Disabled";
+    }
+
     ImGui::Text(xlive_api_state.c_str());
     ImGui::Spacing();
 
     ImGui::Text(upnp_state.c_str());
+    ImGui::Spacing();
+
+    ImGui::Text(relay_state.c_str());
     ImGui::Spacing();
 
     if (is_failed) {

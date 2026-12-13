@@ -21,6 +21,13 @@
 namespace xe {
 namespace kernel {
 
+// Static atomic counter for active relay connections
+std::atomic<int> g_active_relay_count{0};
+
+int RelayTransport::GetActiveRelayCount() {
+  return g_active_relay_count.load();
+}
+
 RelayTransport::RelayTransport() = default;
 
 RelayTransport::~RelayTransport() {
@@ -231,7 +238,8 @@ int RelayTransport::StartRelayConnection() {
 
   using_relay_ = true;
   relay_connected_ = true;
-  XELOGNET("Relay connection established");
+  g_active_relay_count.fetch_add(1);
+  XELOGNET("Relay connection established (active: {})", g_active_relay_count.load());
 
   // Start relay receive thread
   stop_relay_recv_ = false;
@@ -247,6 +255,8 @@ void RelayTransport::StopRelayConnection() {
   }
   relay_connected_ = false;
   using_relay_ = false;
+  g_active_relay_count.fetch_sub(1);
+  XELOGNET("Relay connection stopped (active: {})", g_active_relay_count.load());
 }
 
 void RelayTransport::RelayRecvLoop() {

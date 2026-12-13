@@ -22,6 +22,7 @@
 #include "xenia/base/string_util.h"
 #include "xenia/emulator.h"
 #include "xenia/kernel/XLiveAPI.h"
+#include "xenia/kernel/relay_transport.h"
 #include "xenia/kernel/user_module.h"
 #include "xenia/kernel/util/curl_utils.h"
 #include "xenia/kernel/util/friends_util.h"
@@ -456,6 +457,10 @@ bool XLiveAPI::IsConnectedToServer() const {
 }
 
 uint16_t XLiveAPI::GetPlayerPort() const { return 36000; }
+
+int XLiveAPI::GetActiveRelayCount() {
+  return RelayTransport::GetActiveRelayCount();
+}
 
 int8_t XLiveAPI::GetVersionStatus() const { return version_status_; }
 

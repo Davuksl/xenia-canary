@@ -110,6 +110,8 @@ class XLiveAPI {
 
   bool IsConnectedToServer() const;
 
+  static int GetActiveRelayCount();
+
   uint16_t GetPlayerPort() const;
 
   int8_t GetVersionStatus() const;
