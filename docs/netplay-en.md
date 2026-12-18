@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="../assets/netplay.svg" width="100%" alt="Xenia Canary Netplay · Xbox 360 · Steam P2P">
+  <img src="../assets/netplay.svg" width="100%" alt="Xenia Canary Netplay / Xbox 360 / Steam P2P">
 </p>
 
 <p align="center">
@@ -10,7 +10,7 @@
 
 # Play Xbox 360 games with a friend
 
-[Download for Windows x64](https://github.com/Davuksl/xenia-canary/releases/download/v1.0.0/Xenia-Canary-Netplay-v1.0.0-Windows-x64.zip) · [Release notes](https://github.com/Davuksl/xenia-canary/releases/latest) · [Public lobbies](https://xenia-webservices-6cww.onrender.com/) · [Project overview](../README.md)
+[Download for Windows x64](https://github.com/Davuksl/xenia-canary/releases/download/v1.0.0/Xenia-Canary-Netplay-v1.0.0-Windows-x64.zip) / [Release notes](https://github.com/Davuksl/xenia-canary/releases/latest) / [Public lobbies](https://xenia-webservices-6cww.onrender.com/) / [Project overview](../README.md)
 
 Xenia Web Services lists sessions. Steam P2P carries game traffic when Steam is available and the server supplies peer IDs. Direct UDP may be used as a fallback. Join through the game's multiplayer menu.
 
@@ -19,8 +19,8 @@ Xenia Web Services lists sessions. Steam P2P carries game traffic when Steam is 
 1. Install the same build on both PCs. Extract the full ZIP into a writable folder. Keep `steam_net` beside `xenia_canary_netplay.exe`.
 2. Sign in to separate Steam accounts. Leave Steam running and open Xenia directly. Its network helper starts automatically with App ID 480.
 3. Use separate Xbox Live-enabled Xenia profiles and the same game and title update.
-4. In **Netplay → Settings**, choose **Xbox Live** and the same API address. The public server is `https://xenia-webservices-6cww.onrender.com/`.
-5. With the game running, check **Netplay → Status** for API connectivity and **Steam: Connected**. Zero peers is normal before traffic starts.
+4. In **Netplay > Settings**, choose **Xbox Live** and the same API address. The public server is `https://xenia-webservices-6cww.onrender.com/`.
+5. With the game running, check **Netplay > Status** for API connectivity and **Steam: Connected**. Zero peers is normal before traffic starts.
 
 ## Host and join
 
