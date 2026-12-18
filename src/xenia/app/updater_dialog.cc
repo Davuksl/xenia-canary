@@ -26,72 +26,12 @@
 namespace xe {
 namespace app {
 
-// https://github.com/ocornut/imgui/issues/1537#issuecomment-780262461
-bool UpdaterDialog::ToggleButton(const char* str_id, bool* v) {
-  ImVec4* colors = ImGui::GetStyle().Colors;
-  ImVec2 p = ImGui::GetCursorScreenPos();
-  ImDrawList* draw_list = ImGui::GetWindowDrawList();
-
-  float height = ImGui::GetFrameHeight();
-  float width = height * 2.00f;
-  float radius = height * 0.50f;
-
-  bool clicked = false;
-
-  ImGui::InvisibleButton(str_id, ImVec2(width, height));
-
-  if (ImGui::IsItemClicked()) {
-    *v = !*v;
-    clicked = true;
-  }
-
-  if (ImGui::IsItemHovered()) {
-    draw_list->AddRectFilled(
-        p, ImVec2(p.x + width, p.y + height),
-        ImGui::GetColorU32(*v ? colors[ImGuiCol_ButtonActive]
-                              : ImVec4(0.78f, 0.78f, 0.78f, 1.0f)),
-        height * 0.5f);
-  } else {
-    draw_list->AddRectFilled(
-        p, ImVec2(p.x + width, p.y + height),
-        ImGui::GetColorU32(*v ? colors[ImGuiCol_Button]
-                              : ImVec4(0.85f, 0.85f, 0.85f, 1.0f)),
-        height * 0.50f);
-  }
-  draw_list->AddCircleFilled(
-      ImVec2(p.x + radius + (*v ? 1 : 0) * (width - radius * 2.0f),
-             p.y + radius),
-      radius - 1.5f, IM_COL32(255, 255, 255, 255));
-
-  return clicked;
-}
-
-void UpdaterDialog::ToggleStableState() {
-  // Reset current data if toggled
-  update_check_result_ = {};
-  changelog_result_ = {};
-  download_response_code_ = 0;
-  checked_for_updates_ = false;
-  replace_file_ = false;
-  compare_status_ = COMPARE_STATE::IDENTICAL;
-  changelog_.clear();
-
-  // Download state reset
-  downloaded_ = false;
-  downloaded_failed_ = false;
-  download_startup_pending = false;
-  applying_update_failed_ = false;
-  hide_download_button_ = false;
-  download_progress_ = 0.0f;
-  downloaded_file_path_.clear();
-}
-
 void UpdaterDialog::Initialize() {
   if (auto_check_update_) {
     auto_check_update_ = false;  // Check once
 
     update_available_future_ = updater_->CheckForUpdatesAsync(
-        stable_toggle_, XE_BUILD_BRANCH, cancel_request);
+        cancel_request);
   }
 }
 
@@ -162,8 +102,7 @@ void UpdaterDialog::OnDraw(ImGuiIO& io) {
 
     ImGui::BeginGroup();
 
-    std::string update_desc = stable_toggle_ ? "Check for Stable Updates"
-                                             : "Check for Nightly Updates";
+    std::string update_desc = "Check for Updates";
     ImVec2 update_lbl_size = ImGui::CalcTextSize(update_desc.c_str());
     ImVec2 update_btn_size = ImVec2(update_lbl_size.x + btn_width_padding,
                                     update_lbl_size.y + btn_height_padding);
@@ -172,7 +111,7 @@ void UpdaterDialog::OnDraw(ImGuiIO& io) {
                          changelog_info_future_.valid());
     if (ImGui::Button(update_desc.c_str(), update_btn_size)) {
       update_available_future_ = updater_->CheckForUpdatesAsync(
-          stable_toggle_, XE_BUILD_BRANCH, cancel_request);
+          cancel_request);
     }
     ImGui::EndDisabled();
 
@@ -183,13 +122,9 @@ void UpdaterDialog::OnDraw(ImGuiIO& io) {
         update_check_result_ = update_available_future_.get();
 
         if (update_check_result_.update_available) {
-          if (stable_toggle_) {
+          if (std::string_view(XE_BUILD_COMMIT).size() == 40) {
             changelog_info_future_ = updater_->GetChangelogBetweenCommitsAsync(
                 XE_BUILD_COMMIT, update_check_result_.metadata.tag,
-                cancel_request);
-          } else {
-            changelog_info_future_ = updater_->GetChangelogBetweenCommitsAsync(
-                XE_BUILD_COMMIT, update_check_result_.metadata.commit_hash,
                 cancel_request);
           }
         }
@@ -223,62 +158,6 @@ void UpdaterDialog::OnDraw(ImGuiIO& io) {
     }
 
     ImGui::EndGroup();
-
-    ImGui::SameLine();
-
-    ImGui::BeginGroup();
-
-    const std::string toggle_lbl = "Stable";
-
-    // same as in ToggleButton()
-    float toggle_btn_height = ImGui::GetFrameHeight();
-    float toggle_btn_width = ImGui::GetFrameHeight() * 2.00f;
-
-    ImVec2 text_size = ImGui::CalcTextSize(toggle_lbl.c_str());
-
-    float total_width =
-        text_size.x + ImGui::GetStyle().ItemSpacing.x + toggle_btn_width;
-
-    const float region_max =
-        ImGui::GetContentRegionAvail().x + ImGui::GetCursorPos().x;
-    float lbl_align_x = region_max - total_width;
-    ImGui::SetCursorPosX(lbl_align_x);
-
-    ImGui::Text(toggle_lbl.c_str());
-
-    ImGui::EndGroup();
-
-    ImGui::SameLine();
-
-    auto btn_toggle_start_cursor = ImGui::GetCursorPos();
-
-    const bool channel_toggle_disabled =
-        update_available_future_.valid() || changelog_info_future_.valid() ||
-        download_future_.valid() || download_startup_pending ||
-        show_replace_dialog_ || downloaded_;
-    ImGui::BeginDisabled(channel_toggle_disabled);
-    ImGui::BeginGroup();
-    if (ToggleButton("ToggleStable", &stable_toggle_)) {
-      ToggleStableState();
-    }
-    ImGui::EndGroup();
-
-    auto btn_toggle_end_cursor = ImGui::GetCursorPos();
-
-    ImGui::SetCursorPos(btn_toggle_start_cursor);
-
-    ImGui::PushStyleColor(ImGuiCol_HeaderHovered, IM_COL32(50, 100, 200, 50));
-    ImGui::PushStyleColor(ImGuiCol_HeaderActive, IM_COL32(0, 0, 0, 0));
-    if (ImGui::Selectable("##ToggleStableState", false,
-                          ImGuiSelectableFlags_NoAutoClosePopups,
-                          ImGui::GetItemRectSize())) {
-      stable_toggle_ = !stable_toggle_;
-      ToggleStableState();
-    }
-    ImGui::PopStyleColor(2);
-
-    ImGui::SetCursorPos(btn_toggle_end_cursor);
-    ImGui::EndDisabled();
 
     ImGui::Spacing();
     ImGui::Separator();
@@ -321,7 +200,7 @@ void UpdaterDialog::OnDraw(ImGuiIO& io) {
                            IM_COL32(50, 96, 168, 200), 0.0f, 3.0f);
       }
 
-      if (stable_toggle_) {
+      {
         if (!changelog_.empty()) {
           ImGui::Spacing();
         }
@@ -329,7 +208,7 @@ void UpdaterDialog::OnDraw(ImGuiIO& io) {
         ImGui::TextLinkOpenURL(
             fmt::format("Release {} details", update_check_result_.metadata.tag)
                 .c_str(),
-            "https://github.com/AdrianCassar/xenia-canary/releases/latest");
+            "https://github.com/Davuksl/xenia-canary/releases/latest");
 
         ImGui::Spacing();
       }
@@ -376,9 +255,7 @@ void UpdaterDialog::OnDraw(ImGuiIO& io) {
         ImGui::Separator();
 
         std::string dl_lbl =
-            stable_toggle_
-                ? fmt::format("Download {}", update_check_result_.metadata.tag)
-                : "Download";
+            fmt::format("Download {}", update_check_result_.metadata.tag);
 
         ImVec2 dl_lbl_size = ImGui::CalcTextSize(dl_lbl.c_str());
         ImVec2 dl_btn_size = ImVec2(dl_lbl_size.x + btn_width_padding,
@@ -430,15 +307,9 @@ void UpdaterDialog::OnDraw(ImGuiIO& io) {
             }
           };
 
-          if (stable_toggle_) {
-            download_future_ = updater_->DownloadLatestReleaseAsync(
-                artifact_name_, downloaded_file_path_.string(), cancel_request,
-                callback);
-          } else {
-            download_future_ = updater_->DownloadLatestNightlyArtifactAsync(
-                "Orchestrator", XE_BUILD_BRANCH, artifact_name_,
-                downloaded_file_path_.string(), cancel_request, callback);
-          }
+          download_future_ = updater_->DownloadLatestReleaseAsync(
+              artifact_name_, downloaded_file_path_.string(), cancel_request,
+              callback);
 
           hide_download_button_ = true;
           downloaded_ = false;
@@ -599,7 +470,7 @@ void UpdaterDialog::OnDraw(ImGuiIO& io) {
       switch (update_check_result_.metadata.response_code) {
         case HTTP_STATUS_CODE::HTTP_OK: {
           ImGui::Spacing();
-          ImGui::Text("You're using latest build.");
+          ImGui::Text("Up to date (%s)", update_check_result_.metadata.tag.c_str());
           ImGui::Spacing();
 
           ImGui::Spacing();
@@ -624,9 +495,9 @@ void UpdaterDialog::OnDraw(ImGuiIO& io) {
         case HTTP_STATUS_CODE::HTTP_NOT_FOUND: {
           ImGui::Spacing();
           ImGui::Text("Failed to check for updates!");
-          const std::string error =
-              fmt::format("Branch '{}' doesn't exist.", XE_BUILD_BRANCH);
-          ImGui::TextWrapped("%s", error.c_str());
+          ImGui::TextWrapped("Release or comparison unavailable.");
+          ImGui::TextLinkOpenURL("View releases",
+              "https://github.com/Davuksl/xenia-canary/releases");
           ImGui::Spacing();
         } break;
         case static_cast<uint32_t>(-1): {

@@ -59,9 +59,6 @@ class Updater {
                       std::vector<uint8_t>& response_buffer,
                       std::atomic<bool>& cancel_flag) const;
 
-  CheckForUpdateInfo CheckForUpdatesViaXeniaManagerDatabase(
-      bool stable, std::atomic<bool>& cancel_flag) const;
-
   std::future<CheckForUpdateInfo> StartupUpdateCheckAsync(
       std::atomic<bool>& cancel_flag,
       std::function<void(CheckForUpdateInfo)> callback) const;
@@ -71,35 +68,18 @@ class Updater {
       std::function<void(CheckForUpdateInfo)> callback) const;
 
   std::future<CheckForUpdateInfo> CheckForUpdatesAsync(
-      bool stable, const std::string& branch,
       std::atomic<bool>& cancel_flag) const;
 
-  CheckForUpdateInfo CheckForUpdates(bool stable, const std::string& branch,
-                                     std::atomic<bool>& cancel_flag) const;
+  CheckForUpdateInfo CheckForUpdates(std::atomic<bool>& cancel_flag) const;
 
   std::wstring RunPowershellCommand(const std::string& command) const;
 
   bool IsAnotherInstanceRunning() const;
 
-  UpdateMetadata GetLatestCommitHash(const std::string& branch,
-                                     std::atomic<bool>& cancel_flag) const;
-
   UpdateMetadata GetLatestReleaseCommitHash(
       std::atomic<bool>& cancel_flag) const;
 
   std::string FormatDate(const std::string& iso_date) const;
-
-  std::future<uint32_t> DownloadLatestNightlyArtifactAsync(
-      const std::string& workflow_file, const std::string& branch,
-      const std::string& artifact_name, const std::string& output_path,
-      std::atomic<bool>& cancel_flag,
-      std::function<void(double, double)> progress_callback);
-
-  uint32_t DownloadLatestNightlyArtifact(
-      const std::string& workflow_file, const std::string& branch,
-      const std::string& artifact_name, const std::string& output_path,
-      std::atomic<bool>& cancel_flag,
-      std::function<void(double, double)> progress_callback) const;
 
   std::future<uint32_t> DownloadLatestReleaseAsync(
       const std::string& asset_name, const std::string& output_path,

@@ -47,10 +47,6 @@ class UpdaterDialog final : public ui::ImGuiDialog {
   void OnDraw(ImGuiIO& io) override;
 
  private:
-  bool ToggleButton(const char* str_id, bool* v);
-
-  void ToggleStableState();
-
   void Initialize();
 
   enum class COMPARE_STATE { IDENTICAL, AHEAD, BEHIND, DIVERGED };
@@ -75,7 +71,6 @@ class UpdaterDialog final : public ui::ImGuiDialog {
   bool show_replace_dialog_ = false;
   bool show_in_use_warning_dialog_ = false;
   bool replace_file_ = false;
-  bool stable_toggle_ = false;
   std::filesystem::path downloaded_file_path_ = "";
   std::string artifact_name_ = "";
   std::string changelog_ = "";

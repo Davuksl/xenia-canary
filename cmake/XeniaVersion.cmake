@@ -36,9 +36,9 @@ function(xe_generate_version_h source_dir header_file)
       set(_pr_defines "#define XE_BUILD_IS_PR\n#define XE_BUILD_PR_NUMBER \"${CMAKE_MATCH_1}\"\n")
     endif()
   else()
-    set(_branch "tarball")
-    set(_commit ":(-dont-do-this")
-    set(_commit_short ":(")
+    set(_branch "source")
+    set(_commit "unknown")
+    set(_commit_short "unknown")
   endif()
 
   # Only touches the file when its contents change, so nothing recompiles
@@ -56,7 +56,8 @@ function(xe_generate_version_h source_dir header_file)
 endfunction()
 
 if(CMAKE_SCRIPT_MODE_FILE)
-  xe_generate_version_h("${XE_SOURCE_DIR}" "${XE_VERSION_H}")
+  get_filename_component(_root "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUTE)
+  xe_generate_version_h("${_root}" "${XE_VERSION_H}")
   return()
 endif()
 
@@ -71,7 +72,7 @@ function(xe_version_h_sources target)
   add_custom_command(
     OUTPUT "${_header}" "${_always_run}"
     COMMAND "${CMAKE_COMMAND}"
-      "-DXE_SOURCE_DIR=${PROJECT_SOURCE_DIR}"
+      "-DGIT_EXECUTABLE=${GIT_EXECUTABLE}"
       "-DXE_VERSION_H=${_header}"
       -P "${CMAKE_CURRENT_FUNCTION_LIST_FILE}"
     COMMENT "Updating version.h"

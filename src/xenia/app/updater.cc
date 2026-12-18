@@ -119,93 +119,6 @@ uint32_t Updater::GetRequest(const std::string& endpoint,
   return static_cast<uint32_t>(response_code);
 }
 
-// Using this function will reduce the chances of API rate limits from GitHub.
-// Only supports default branch and release builds.
-CheckForUpdateInfo Updater::CheckForUpdatesViaXeniaManagerDatabase(
-    bool stable, std::atomic<bool>& cancel_flag) const {
-  const std::string endpoint =
-      "https://xenia-manager.github.io/database/data/version.json";
-
-  CheckForUpdateInfo update_info = {};
-
-  // Perform HTTP GET
-  std::vector<uint8_t> response_buffer;
-  const uint32_t result = GetRequest(endpoint, response_buffer, cancel_flag);
-
-  update_info.metadata.response_code = result;
-
-  if (result != HTTP_STATUS_CODE::HTTP_OK) {
-    XELOGI("endpoint request failed with HTTP {}", result);
-    return update_info;
-  }
-
-  // Parse JSON
-  const std::string response_data(response_buffer.cbegin(),
-                                  response_buffer.cend());
-
-  rapidjson::Document document;
-  document.Parse(response_data.c_str());
-
-  if (document.HasParseError() || !document.IsObject()) {
-    XELOGI("JSON parse error or invalid root");
-    update_info.metadata.response_code = -1;
-    return update_info;
-  }
-
-  // Navigate JSON
-  auto get_object = [&](const rapidjson::Value& parent,
-                        const char* name) -> const rapidjson::Value* {
-    return (parent.HasMember(name) && parent[name].IsObject()) ? &parent[name]
-                                                               : nullptr;
-  };
-
-  const char* build_type = stable ? "stable" : "nightly";
-
-  const rapidjson::Value* xenia = get_object(document, "xenia");
-  const rapidjson::Value* netplay =
-      xenia ? get_object(*xenia, "netplay") : nullptr;
-  const rapidjson::Value* build =
-      netplay ? get_object(*netplay, build_type) : nullptr;
-
-  if (!build) {
-    XELOGI("missing 'xenia.netplay.build' object");
-    update_info.metadata.response_code = -1;
-    return update_info;
-  }
-
-  if (!build->HasMember("commit_sha") || !(*build)["commit_sha"].IsString() ||
-      !build->HasMember("tag_name") || !(*build)["tag_name"].IsString()) {
-    XELOGI("missing or invalid build commit/tag metadata");
-    update_info.metadata.response_code = kRequestError;
-    return update_info;
-  }
-
-  const std::string latest_commit = (*build)["commit_sha"].GetString();
-  const std::string tag_name = (*build)["tag_name"].GetString();
-  const std::string latest_date =
-      (build->HasMember("date") && (*build)["date"].IsString())
-          ? FormatDate((*build)["date"].GetString())
-          : "";
-
-  update_info.metadata.commit_hash = latest_commit;
-  update_info.metadata.commit_date = latest_date;
-  update_info.metadata.tag = tag_name;
-  update_info.update_available = latest_commit != XE_BUILD_COMMIT;
-
-  if (update_info.update_available) {
-    XELOGI("Update Available!");
-  } else {
-    XELOGI("Build is up to date!");
-  }
-
-  if (!latest_commit.empty()) {
-    XELOGI("Updater: Current={}, Latest={}, Date={}", XE_BUILD_COMMIT_SHORT,
-           latest_commit.substr(0, 10), latest_date);
-  }
-
-  return update_info;
-}
-
 std::future<CheckForUpdateInfo> Updater::StartupUpdateCheckAsync(
     std::atomic<bool>& cancel_flag,
     std::function<void(CheckForUpdateInfo)> callback) const {
@@ -219,12 +132,7 @@ std::future<CheckForUpdateInfo> Updater::StartupUpdateCheckAsync(
 CheckForUpdateInfo Updater::StartupUpdateCheck(
     std::atomic<bool>& cancel_flag,
     std::function<void(CheckForUpdateInfo)> callback) const {
-  CheckForUpdateInfo update_info =
-      CheckForUpdatesViaXeniaManagerDatabase(false, cancel_flag);
-
-  if (update_info.metadata.response_code != HTTP_STATUS_CODE::HTTP_OK) {
-    update_info = CheckForUpdates(false, XE_BUILD_BRANCH, cancel_flag);
-  }
+  auto update_info = CheckForUpdates(cancel_flag);
 
   if (callback) {
     callback(update_info);
@@ -234,53 +142,39 @@ CheckForUpdateInfo Updater::StartupUpdateCheck(
 }
 
 std::future<CheckForUpdateInfo> Updater::CheckForUpdatesAsync(
-    bool stable, const std::string& branch,
     std::atomic<bool>& cancel_flag) const {
-  auto checking_for_updates =
-      std::async(std::launch::async, &Updater::CheckForUpdates, this, stable,
-                 branch, std::ref(cancel_flag));
-
-  return checking_for_updates;
+  return std::async(std::launch::async, &Updater::CheckForUpdates, this,
+                    std::ref(cancel_flag));
 }
 
 CheckForUpdateInfo Updater::CheckForUpdates(
-    bool stable, const std::string& branch,
     std::atomic<bool>& cancel_flag) const {
-  CheckForUpdateInfo update_info = {};
-  ChangelogInfo changelog_info = {};
-
-  bool update_available = false;
-
-  if (stable) {
-    update_info.metadata = GetLatestReleaseCommitHash(cancel_flag);
-  } else {
-    update_info.metadata = GetLatestCommitHash(branch, cancel_flag);
+  CheckForUpdateInfo result = {};
+  auto& release = result.metadata;
+  release = GetLatestReleaseCommitHash(cancel_flag);
+  if (release.response_code != HTTP_STATUS_CODE::HTTP_OK) {
+    XELOGW("Updater: {}/{} release request failed ({})", owner_, repo_,
+           release.response_code);
+    return result;
   }
 
-  if (update_info.metadata.response_code != HTTP_STATUS_CODE::HTTP_OK) {
-    update_info.update_available = false;
-    return update_info;
+  release.commit_date = release.published_date;
+  XELOGI("Updater: {}/{} release {} target {}, current {}", owner_, repo_,
+         release.tag, release.commit_hash, XE_BUILD_COMMIT_SHORT);
+  if (release.commit_hash == XE_BUILD_COMMIT) {
+    return result;
   }
-
-  if (stable) {
-    // Either get commit hash from tag or compare commits to get state
-    changelog_info = GetChangelogBetweenCommits(
-        XE_BUILD_COMMIT, update_info.metadata.tag, cancel_flag);
-
-    if (changelog_info.response_code != HTTP_STATUS_CODE::HTTP_OK) {
-      update_info.metadata.response_code = changelog_info.response_code;
-      update_info.update_available = false;
-      return update_info;
-    }
-
-    update_available = changelog_info.messages.status != "identical";
-  } else {
-    update_available = update_info.metadata.commit_hash != XE_BUILD_COMMIT;
+  // Source archives have no Git history to compare against a release.
+  if (std::string_view(XE_BUILD_COMMIT).size() != 40) {
+    result.update_available = true;
+    return result;
   }
-
-  update_info.update_available = update_available;
-
-  return update_info;
+  const auto comparison = GetChangelogBetweenCommits(
+      XE_BUILD_COMMIT, release.tag, cancel_flag);
+  release.response_code = comparison.response_code;
+  result.update_available = comparison.response_code == HTTP_STATUS_CODE::HTTP_OK &&
+                            comparison.messages.status == "ahead";
+  return result;
 }
 
 #ifdef XE_PLATFORM_WIN32
@@ -338,68 +232,6 @@ bool Updater::IsAnotherInstanceRunning() const {
   return instance_count > 0;
 }
 #endif
-
-UpdateMetadata Updater::GetLatestCommitHash(
-    const std::string& branch, std::atomic<bool>& cancel_flag) const {
-  UpdateMetadata update_metadata = {};
-
-  std::vector<uint8_t> response_buffer = {};
-
-  const std::string endpoint = fmt::format(
-      "https://api.github.com/repos/{}/{}/commits?sha={}&per_page=1", owner_,
-      repo_, branch);
-
-  uint32_t response_code = GetRequest(endpoint, response_buffer, cancel_flag);
-
-  update_metadata.response_code = response_code;
-
-  if (response_code != HTTP_STATUS_CODE::HTTP_OK) {
-    return update_metadata;
-  }
-
-  const std::string response_data =
-      std::string(response_buffer.cbegin(), response_buffer.cend());
-
-  rapidjson::Document document;
-  document.Parse(response_data.c_str());
-
-  if (document.HasParseError()) {
-    update_metadata.response_code = kRequestError;
-    return update_metadata;
-  }
-
-  if (!document.IsArray() || document.Empty()) {
-    update_metadata.response_code = kRequestError;
-    return update_metadata;
-  }
-
-  const auto& commit = document[0];
-
-  if (!commit.IsObject() || !commit.HasMember("sha") ||
-      !commit["sha"].IsString()) {
-    update_metadata.response_code = kRequestError;
-    return update_metadata;
-  }
-
-  std::string commit_date_ = "Unknown";
-
-  if (commit.HasMember("commit") && commit["commit"].IsObject()) {
-    const auto& commit_details = commit["commit"];
-
-    if (commit_details.HasMember("committer") &&
-        commit_details["committer"].IsObject() &&
-        commit_details["committer"].HasMember("date") &&
-        commit_details["committer"]["date"].IsString()) {
-      commit_date_ = commit_details["committer"]["date"].GetString();
-    }
-  }
-
-  update_metadata.commit_hash = commit["sha"].GetString();
-  update_metadata.commit_date = FormatDate(commit_date_).c_str();
-  update_metadata.response_code = response_code;
-
-  return update_metadata;
-}
 
 UpdateMetadata Updater::GetLatestReleaseCommitHash(
     std::atomic<bool>& cancel_flag) const {
@@ -463,33 +295,6 @@ std::string Updater::FormatDate(const std::string& iso_date) const {
   return fmt::format("{:%b %d, %Y}", time);
 }
 
-std::future<uint32_t> Updater::DownloadLatestNightlyArtifactAsync(
-    const std::string& workflow_file, const std::string& branch,
-    const std::string& artifact_name, const std::string& output_path,
-    std::atomic<bool>& cancel_flag,
-    std::function<void(double, double)> progress_callback) {
-  auto download_nightly =
-      std::async(std::launch::async, &Updater::DownloadLatestNightlyArtifact,
-                 this, workflow_file, branch, artifact_name, output_path,
-                 std::ref(cancel_flag), progress_callback);
-
-  return download_nightly;
-}
-
-uint32_t Updater::DownloadLatestNightlyArtifact(
-    const std::string& workflow_file, const std::string& branch,
-    const std::string& artifact_name, const std::string& output_path,
-    std::atomic<bool>& cancel_flag,
-    std::function<void(double, double)> progress_callback) const {
-  // TODO(Adrian): Verify the nightly artifact's SHA-256 like
-  // DownloadLatestRelease.
-  const std::string endpoint =
-      fmt::format("https://nightly.link/{}/{}/workflows/{}/{}/{}", owner_,
-                  repo_, workflow_file, branch, artifact_name);
-
-  return DownloadFile(endpoint, output_path, cancel_flag, progress_callback);
-}
-
 std::future<uint32_t> Updater::DownloadLatestReleaseAsync(
     const std::string& asset_name, const std::string& output_path,
     std::atomic<bool>& cancel_flag,
@@ -531,6 +336,11 @@ uint32_t Updater::DownloadLatestRelease(
     return kRequestError;
   }
 
+  if (!document.HasMember("tag_name") || !document["tag_name"].IsString()) {
+    return kRequestError;
+  }
+  const std::string windows_zip = fmt::format(
+      "Xenia-Canary-Netplay-{}-Windows-x64.zip", document["tag_name"].GetString());
   std::string asset_url;
   std::string expected_sha256;
 
@@ -540,7 +350,9 @@ uint32_t Updater::DownloadLatestRelease(
     }
 
     if (asset.HasMember("name") && asset["name"].IsString() &&
-        asset["name"].GetString() == asset_name &&
+        (asset["name"].GetString() == asset_name ||
+         (asset_name == "xenia_canary_netplay_windows.zip" &&
+          asset["name"].GetString() == windows_zip)) &&
         asset.HasMember("browser_download_url") &&
         asset["browser_download_url"].IsString()) {
       asset_url = asset["browser_download_url"].GetString();
