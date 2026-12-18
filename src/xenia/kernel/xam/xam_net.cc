@@ -1094,6 +1094,8 @@ dword_result_t NetDll_XNetQosServiceLookup_entry(dword_t caller, dword_t flags,
 
   qos->count_pending = 1;
 
+  qos->count = 1;
+
   auto run = [=](std::stop_token stop_token) {
     std::unique_lock lock(qos_lookup_mutex);
 
@@ -1122,7 +1124,6 @@ dword_result_t NetDll_XNetQosServiceLookup_entry(dword_t caller, dword_t flags,
                          XNET_XNQOSINFO_TARGET_CONTACTED;
 
     qos->count_pending = 0;
-    qos->count = 1;
 
     // If COMPLETE, TARGET_CONTACTED or PARTIAL_COMPLETE flag is set then set
     // event.
@@ -1341,6 +1342,9 @@ dword_result_t NetDll_XNetQosLookup_entry(
   // cause QoS lookup spam.
   qos->count_pending = count;
 
+  // 544307D1 reads it immediately on return to bind info entries to sessions.
+  qos->count = count;
+
   auto run = [=, shared_session_ids = session_ids](std::stop_token stop_token) {
     for (uint32_t i = 0; i < count && !stop_token.stop_requested(); i++) {
       XNQOSINFO& qos_info = qos->info[i];
@@ -1388,7 +1392,6 @@ dword_result_t NetDll_XNetQosLookup_entry(
 
       qos->count_pending =
           std::max(static_cast<int32_t>(qos->count_pending - 1), 0);
-      qos->count++;
     }
 
     std::unique_lock lock(qos_lookup_mutex);

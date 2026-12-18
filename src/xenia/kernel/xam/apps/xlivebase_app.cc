@@ -1372,7 +1372,12 @@ X_HRESULT XLiveBaseApp::XStorageEnumerate(uint32_t buffer_ptr) {
     }
 
     if (enumerated_backend) {
-      results_ptr->total_num_items = enumerated_files->TotalNumItems();
+      // 544307D1 reads the first item whenever the total is non-zero.
+      const uint32_t num_items_returned = results_ptr->num_items_returned;
+      const uint32_t total_num_items =
+          std::max(enumerated_files->TotalNumItems(), num_items_returned);
+
+      results_ptr->total_num_items = num_items_returned ? total_num_items : 0;
       result = X_E_SUCCESS;
     }
   }
@@ -1387,35 +1392,11 @@ X_HRESULT XLiveBaseApp::XStorageEnumerate(uint32_t buffer_ptr) {
     std::string item_parent =
         std::filesystem::path(symlink_enumeration_path).parent_path().string();
 
-    // Match Wildcards: /*file.cfg and filename literal file.cfg
-    std::string wildcard_item_filename = filename;
-    std::string item_filename_literal = filename;
-
-    bool has_wildcard = false;
-
-    if (std::find(wildcard_item_filename.begin(), wildcard_item_filename.end(),
-                  '*') != wildcard_item_filename.end()) {
-      has_wildcard = true;
-
-      std::replace(wildcard_item_filename.begin(), wildcard_item_filename.end(),
-                   '*', '?');
-      std::erase(item_filename_literal, '*');
-    }
-
     vfs::Entry* folder = kernel_state_->file_system()->ResolvePath(item_parent);
 
-    uint32_t total_num_items = 0;
-
-    if (folder) {
-      for (const auto& child : folder->children()) {
-        if (!(child->attributes() & X_FILE_ATTRIBUTE_DIRECTORY)) {
-          total_num_items += 1;
-        }
-      }
-    }
-
+    // Wildcard (*) matches zero or more characters.
     xe::filesystem::WildcardEngine enumeration_engine;
-    enumeration_engine.SetRule(wildcard_item_filename);
+    enumeration_engine.SetRule(filename);
 
     size_t itr_index = 0;
     std::vector<vfs::Entry*> entries = {};
@@ -1431,16 +1412,12 @@ X_HRESULT XLiveBaseApp::XStorageEnumerate(uint32_t buffer_ptr) {
             entries.push_back(entry);
           }
         }
-      } while (entry && entries.size() < available_to_return_items);
+      } while (entry);
     }
 
-    if (folder && has_wildcard && !item_filename_literal.empty()) {
-      entry = folder->GetChild(item_filename_literal);
-
-      if (entry) {
-        entries.push_back(entry);
-      }
-    }
+    // Total is every matching file, only the first available items are
+    // returned.
+    const uint32_t total_num_items = static_cast<uint32_t>(entries.size());
 
     // Files are returned in order from most to least recently modified.
     std::sort(entries.begin(), entries.end(),
@@ -2264,41 +2241,39 @@ X_HRESULT XLiveBaseApp::XOnlineGetTaskProgress(uint32_t buffer_ptr) {
     return X_E_INVALIDARG;
   }
 
-  X_GET_TASK_PROGRESS* task_progress =
+  const X_GET_TASK_PROGRESS* task_progress =
       memory_->TranslateVirtual<X_GET_TASK_PROGRESS*>(buffer_ptr);
 
-  XAM_OVERLAPPED* overlapped_ptr =
-      memory_->TranslateVirtual<XAM_OVERLAPPED*>(task_progress->overlapped_ptr);
+  if (!task_progress->overlapped_ptr) {
+    return X_E_INVALIDARG;
+  }
 
-  uint32_t* percent_complete_ptr = nullptr;
-  uint64_t* numerator_ptr = nullptr;
-  uint64_t* denominator_ptr = nullptr;
+  void* overlapped = memory_->TranslateVirtual(task_progress->overlapped_ptr);
+
+  // Task has completed
+  if (XOverlappedGetResult(overlapped) != X_ERROR_IO_PENDING) {
+    return X_E_INVALIDARG;
+  }
+
+  // Tasks don't track progress yet.
+  const uint32_t percent_complete = 0;
+  const uint64_t numerator = 0;
+  const uint64_t denominator = 0;
 
   if (task_progress->percent_complete_ptr) {
-    percent_complete_ptr = memory_->TranslateVirtual<uint32_t*>(
-        task_progress->percent_complete_ptr);
+    xe::store_and_swap<uint32_t>(
+        memory_->TranslateVirtual(task_progress->percent_complete_ptr),
+        percent_complete);
   }
 
   if (task_progress->numerator_ptr) {
-    numerator_ptr =
-        memory_->TranslateVirtual<uint64_t*>(task_progress->numerator_ptr);
+    xe::store_and_swap<uint64_t>(
+        memory_->TranslateVirtual(task_progress->numerator_ptr), numerator);
   }
 
   if (task_progress->denominator_ptr) {
-    denominator_ptr =
-        memory_->TranslateVirtual<uint64_t*>(task_progress->denominator_ptr);
-  }
-
-  if (percent_complete_ptr) {
-    *percent_complete_ptr = 100;
-  }
-
-  if (numerator_ptr) {
-    *numerator_ptr = 100;
-  }
-
-  if (denominator_ptr) {
-    *denominator_ptr = 100;
+    xe::store_and_swap<uint64_t>(
+        memory_->TranslateVirtual(task_progress->denominator_ptr), denominator);
   }
 
   return X_E_SUCCESS;

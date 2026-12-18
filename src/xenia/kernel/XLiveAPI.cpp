@@ -86,11 +86,47 @@ XLiveAPI::XLiveAPI() : preferred_mode_(cvars::network_mode) {
   }
 
   PrintLibcurlDetails();
+  MigrateLegacyPublicServer();
 }
 
 XLiveAPI::~XLiveAPI() {
   // TODO(Adrian): Cleanup libcurl multiplexing handles.
   SteamNet::Get().Shutdown();
+}
+
+void XLiveAPI::MigrateLegacyPublicServer() const {
+  const auto is_legacy = [](const std::string& address) {
+    constexpr std::string_view legacy =
+        "https://xenia-netplay-2a0298c0e3f4.herokuapp.com/";
+    return address == legacy ||
+           address + "/" == legacy;
+  };
+
+  if (is_legacy(cvars::api_address)) {
+    OVERRIDE_string(api_address, kPublicServer);
+  }
+
+  std::vector<std::string> api_addresses = ParseDelimitedList(cvars::api_list);
+
+  const auto legacy = std::ranges::find_if(api_addresses, is_legacy);
+
+  if (legacy == api_addresses.end()) {
+    return;
+  }
+
+  // Keep its position in the list, without adding a duplicate.
+  *legacy = kPublicServer;
+
+  std::vector<std::string> migrated;
+
+  for (const std::string& address : api_addresses) {
+    if (!is_legacy(address) &&
+        std::ranges::find(migrated, address) == migrated.end()) {
+      migrated.push_back(address);
+    }
+  }
+
+  OVERRIDE_string(api_list, BuildCSVFromVector(migrated));
 }
 
 void XLiveAPI::PrintLibcurlDetails() {
@@ -1948,9 +1984,47 @@ std::vector<X_TITLE_SERVER> XLiveAPI::GetServers() {
   return xlsp_servers_;
 }
 
+std::vector<MarketplaceContentOfferInfo> XLiveAPI::GetOffers() {
+  std::string endpoint = BuildEndpoint(
+      fmt::format("title/{:08X}/offers", kernel_state()->title_id()));
+
+  if (!kernel_state()->xam_state()->user_tracker()->LoggedInToLive()) {
+    return {};
+  }
+
+  if (offers_cached_) {
+    return offers_;
+  }
+
+  std::unique_ptr<HTTPResponseObjectJSON> response = Get(endpoint);
+
+  if (response->StatusCode() != HTTP_STATUS_CODE::HTTP_OK) {
+    XELOGE("GetOffers error message: {}", response->Message());
+    return offers_;
+  }
+
+  std::unique_ptr<OffersObjectJSON> offers =
+      response->Deserialize<OffersObjectJSON>();
+
+  offers_cached_ = true;
+  offers_ = offers->Offers();
+
+  const std::u16string title_name =
+      xe::to_utf16(kernel_state()->emulator()->title_name());
+
+  for (auto& offer : offers_) {
+    offer.title_id = kernel_state()->title_id();
+    offer.title_name = title_name;
+  }
+
+  return offers_;
+}
+
 void XLiveAPI::ResetTitleState() {
   xlsp_servers_cached_ = false;
   xlsp_servers_.clear();
+  offers_cached_ = false;
+  offers_.clear();
   qos_payload_cache_.clear();
 }
 
@@ -2776,42 +2850,56 @@ std::shared_future<gamerpics_pair> XLiveAPI::DownloadCompleteGamerpic(
   return gamerpic.share();
 }
 
-std::vector<uint8_t> XLiveAPI::DownloadRandomGamerpic() {
+std::optional<RandomGamerpic> XLiveAPI::DownloadRandomGamerpic() {
   const std::string endpoint =
-      fmt::format("https://xboxgamer.pics/api/random/gamerpics?count=1");
+      "https://xboxgamer.pics/api/random/gamerpics?count=1";
 
-  std::unique_ptr<HTTPResponseObjectJSON> response = Get(endpoint);
+  std::unique_ptr<HTTPResponseObjectJSON> response =
+      Get(endpoint, kGamerpicAPITimeout);
 
   if (response->StatusCode() != HTTP_STATUS_CODE::HTTP_OK) {
     XELOGE("{} error message: {}", __func__, response->Message());
-    assert_always();
 
-    return {};
+    return std::nullopt;
   }
-
-  std::string gamerpic_path;
 
   Document document;
   document.Parse(response->RawResponse().response);
 
-  if (document.IsArray()) {
-    const auto gamerpic = document.GetArray();
+  if (!document.IsArray() || document.Empty() || !document[0].IsString()) {
+    XELOGE("{}: Unexpected response", __func__);
 
-    if (gamerpic.Size() > 0) {
-      gamerpic_path = gamerpic[0].GetString();
-    }
+    return std::nullopt;
   }
 
-  if (gamerpic_path.empty()) {
-    return {};
+  // e.g. https://assets.xboxgamer.pics/titles/555307e5/28001.png
+  const std::filesystem::path gamerpic_path = document[0].GetString();
+
+  RandomGamerpic gamerpic = {};
+
+  gamerpic.title_id = string_util::from_string<uint32_t>(
+      gamerpic_path.parent_path().filename().string(), true);
+  gamerpic.big_tile_id =
+      string_util::from_string<uint32_t>(gamerpic_path.stem().string(), true);
+
+  if (!gamerpic.title_id || gamerpic.big_tile_id <= kGamerpicSmallTileOffset) {
+    XELOGE("{}: Unexpected gamerpic URL {}", __func__, document[0].GetString());
+
+    return std::nullopt;
   }
 
-  const std::string endpoint_gamerpic =
-      fmt::format("https://xboxgamer.pics/{}", gamerpic_path);
+  gamerpic.small_tile_id = gamerpic.big_tile_id - kGamerpicSmallTileOffset;
 
-  std::vector<uint8_t> tile = XStorageDownload(endpoint_gamerpic);
+  gamerpic.big_tile =
+      DownloadGamerpicTile(gamerpic.title_id, gamerpic.big_tile_id);
+  gamerpic.small_tile =
+      DownloadGamerpicTile(gamerpic.title_id, gamerpic.small_tile_id);
 
-  return tile;
+  if (gamerpic.big_tile.empty() || gamerpic.small_tile.empty()) {
+    return std::nullopt;
+  }
+
+  return gamerpic;
 }
 
 std::future<std::map<uint64_t, std::shared_ptr<xe::ui::ImmediateTexture>>>

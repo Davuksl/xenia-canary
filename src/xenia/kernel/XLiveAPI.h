@@ -13,6 +13,7 @@
 #include <atomic>
 #include <future>
 #include <mutex>
+#include <optional>
 #include <span>
 #include <thread>
 #include <unordered_set>
@@ -31,6 +32,7 @@
 #include "xenia/kernel/json/getusersettings_object_json.h"
 #include "xenia/kernel/json/http_response_object_json.h"
 #include "xenia/kernel/json/leaderboard_object_json.h"
+#include "xenia/kernel/json/offers_object_json.h"
 #include "xenia/kernel/json/page_gamerpics_object_json.h"
 #include "xenia/kernel/json/player_object_json.h"
 #include "xenia/kernel/json/presence_object_json.h"
@@ -62,6 +64,14 @@ using gamerpics_pair = std::pair<std::vector<uint8_t>, std::vector<uint8_t>>;
 
 namespace kernel {
 
+struct RandomGamerpic {
+  uint32_t title_id;
+  uint32_t big_tile_id;
+  uint32_t small_tile_id;
+  std::vector<uint8_t> big_tile;
+  std::vector<uint8_t> small_tile;
+};
+
 class XLiveAPI {
  public:
   XLiveAPI();
@@ -71,6 +81,8 @@ class XLiveAPI {
   enum class InitState { Success, Failed, Pending };
 
   void PrintLibcurlDetails();
+
+  void MigrateLegacyPublicServer() const;
 
   static void IpGetConsoleXnAddr(XNADDR* XnAddr_ptr);
 
@@ -186,6 +198,8 @@ class XLiveAPI {
 
   std::vector<X_TITLE_SERVER> GetServers();
 
+  std::vector<MarketplaceContentOfferInfo> GetOffers();
+
   void ResetTitleState();
 
   std::unique_ptr<ServicesObjectJSON> GetServices();
@@ -254,7 +268,7 @@ class XLiveAPI {
   std::map<uint64_t, std::vector<uint8_t>> GetMultiGamerpicsFromXUIDs(
       std::set<uint64_t> xuids, bool fsmall = false);
 
-  std::vector<uint8_t> DownloadRandomGamerpic();
+  std::optional<RandomGamerpic> DownloadRandomGamerpic();
 
   std::future<std::map<uint64_t, std::shared_ptr<xe::ui::ImmediateTexture>>>
   GetFriendsGamerpicsAsync(const uint64_t xuid, ui::ImGuiDrawer* imgui_drawer);
@@ -321,6 +335,10 @@ class XLiveAPI {
   bool xlsp_servers_cached_ = false;
 
   std::vector<X_TITLE_SERVER> xlsp_servers_ = {};
+
+  bool offers_cached_ = false;
+
+  std::vector<MarketplaceContentOfferInfo> offers_ = {};
 
   uint64_t systemlink_id_ = 0;
 
