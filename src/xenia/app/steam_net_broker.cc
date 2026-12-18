@@ -8,6 +8,11 @@
 #define NOMINMAX
 #include <winsock2.h>
 #include <ws2tcpip.h>
+#include <shellapi.h>
+
+#include <algorithm>
+#include <cctype>
+#include <string>
 
 #include <steam/steam_api.h>
 
@@ -75,13 +80,38 @@ bool SendStatus(SOCKET socket, const sockaddr_in& client, uint64_t token,
                 sizeof(client)) == sizeof(status);
 }
 
-int RunBroker(uint64_t token, uint16_t client_port, HANDLE parent) {
-  // Keep the Steam identity confined to this helper process. The emulator
-  // process never initializes Steamworks and therefore isn't assigned Steam's
-  // per-game controller configuration.
-  _wputenv_s(L"SteamAppId", L"480");
-  _wputenv_s(L"SteamGameId", L"480");
+// A failed Steam connection does not establish that the account lacks 480.
+bool MissingLicense(std::string error) {
+  std::transform(error.begin(), error.end(), error.begin(),
+                 [](unsigned char c) { return std::tolower(c); });
+  return error.find("no license") != std::string::npos ||
+         error.find("does not have a license") != std::string::npos ||
+         error.find("not subscribed") != std::string::npos;
+}
 
+int CheckSpacewar() {
+  SteamErrMsg error{};
+  const auto result = SteamAPI_InitEx(&error);
+  if (result == k_ESteamAPIInitResult_OK) {
+    auto* apps = SteamApps();
+    auto* user = SteamUser();
+    const bool online = apps && user && user->BLoggedOn();
+    const bool owned = online && apps->BIsSubscribedApp(480);
+    SteamAPI_Shutdown();
+    if (!online || owned) {
+      return owned ? 0 : 3;
+    }
+  } else if (result != k_ESteamAPIInitResult_FailedGeneric ||
+             !MissingLicense(error)) {
+    return 3;
+  }
+
+  const auto launched = ShellExecuteW(nullptr, L"open", L"steam://install/480",
+                                      nullptr, nullptr, SW_SHOWNORMAL);
+  return reinterpret_cast<INT_PTR>(launched) > 32 ? 10 : 11;
+}
+
+int RunBroker(uint64_t token, uint16_t client_port, HANDLE parent) {
   WSADATA winsock_data = {};
   if (WSAStartup(MAKEWORD(2, 2), &winsock_data) != 0) {
     return 2;
@@ -305,6 +335,15 @@ int RunBroker(uint64_t token, uint16_t client_port, HANDLE parent) {
 }  // namespace
 
 int wmain(int argc, wchar_t** argv) {
+  // Keep the Steam identity confined to this helper process. The emulator
+  // process never initializes Steamworks and therefore isn't assigned Steam's
+  // per-game controller configuration.
+  _wputenv_s(L"SteamAppId", L"480");
+  _wputenv_s(L"SteamGameId", L"480");
+
+  if (argc == 2 && std::wcscmp(argv[1], L"--check-spacewar") == 0) {
+    return CheckSpacewar();
+  }
   if (argc != 4) {
     return 1;
   }

@@ -17,7 +17,7 @@ Xenia Web Services lists sessions. Steam P2P carries game traffic when Steam is 
 ## Set up both PCs
 
 1. Install the same build on both PCs. Extract the full ZIP into a writable folder. Keep `steam_net` beside `xenia_canary_netplay.exe`.
-2. Sign in to separate Steam accounts. Leave Steam running and open Xenia directly. Its network helper starts automatically with App ID 480.
+2. Sign in to separate Steam accounts. Leave Steam running and open Xenia directly. On Windows, Xenia checks your Steam account for Spacewar (App ID 480) at startup. If Steam reports a missing license, Xenia opens the Steam installation prompt. Confirm it in Steam, then restart Xenia.
 3. Use separate Xbox Live-enabled Xenia profiles and the same game and title update.
 4. In **Netplay > Settings**, choose **Xbox Live** and the same API address. The public server is `https://xenia-webservices-6cww.onrender.com/`.
 5. With the game running, check **Netplay > Status** for API connectivity and **Steam: Connected**. Zero peers is normal before traffic starts.

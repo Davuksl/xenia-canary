@@ -15,7 +15,7 @@ if(WIN32)
   target_include_directories(xenia-steam-net-broker PRIVATE
     ${PROJECT_SOURCE_DIR}/src
   )
-  target_link_libraries(xenia-steam-net-broker PRIVATE Steamworks ws2_32)
+  target_link_libraries(xenia-steam-net-broker PRIVATE Steamworks ws2_32 shell32)
   xe_target_defaults(xenia-steam-net-broker)
   set_target_properties(xenia-steam-net-broker PROPERTIES
     OUTPUT_NAME "xenia-steam-net-broker"

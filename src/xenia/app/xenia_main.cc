@@ -543,6 +543,24 @@ bool EmulatorApp::OnInitialize() {
 
 #if XE_PLATFORM_WIN32
   xe::RequestWin32HighPerformance();
+
+  // Check in the isolated helper without delaying startup or binding a port.
+  const auto helper = xe::filesystem::GetExecutableFolder() / L"steam_net" /
+                      L"xenia-steam-net-broker.exe";
+  if (std::filesystem::exists(helper)) {
+    std::wstring command = L"\"" + helper.wstring() + L"\" --check-spacewar";
+    STARTUPINFOW startup{};
+    startup.cb = sizeof(startup);
+    PROCESS_INFORMATION process{};
+    if (CreateProcessW(helper.c_str(), command.data(), nullptr, nullptr, FALSE,
+                       CREATE_NO_WINDOW, nullptr, helper.parent_path().c_str(),
+                       &startup, &process)) {
+      CloseHandle(process.hThread);
+      CloseHandle(process.hProcess);
+    } else {
+      XELOGW("SteamNet: unable to start Spacewar check ({})", GetLastError());
+    }
+  }
 #endif  // XE_PLATFORM_WIN32
 
 #if XE_ARCH_AMD64 == 1
