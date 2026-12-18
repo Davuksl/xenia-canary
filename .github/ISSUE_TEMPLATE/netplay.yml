@@ -1,0 +1,51 @@
+name: Steam P2P / Netplay
+description: Report a reproducible problem with hosting, discovery or joining.
+title: "[Netplay] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Check the [setup guide](https://github.com/Davuksl/xenia-canary#readme) first.
+        Remove IP addresses, Steam IDs, XUIDs, tokens and personal paths before posting logs.
+  - type: input
+    id: version
+    attributes:
+      label: Xenia release or commit on both PCs
+      placeholder: v2026.12.18-lobby-fix
+    validations:
+      required: true
+  - type: input
+    id: game
+    attributes:
+      label: Game, title update and multiplayer mode
+    validations:
+      required: true
+  - type: dropdown
+    id: stage
+    attributes:
+      label: Where does the problem occur?
+      options:
+        - Steam initialization
+        - Hosting or keeping a lobby open
+        - Finding a lobby
+        - Joining or playing
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: status
+    attributes:
+      label: Netplay → Status on each PC
+      description: Include API connectivity, Steam state, peer count and whether you use a public or self-hosted server.
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps, expected result and actual result
+      description: Include the time until a disconnect, if applicable.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant lines from xenia.log with identifiers removed
+      render: text
