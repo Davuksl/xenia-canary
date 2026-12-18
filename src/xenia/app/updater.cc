@@ -142,9 +142,27 @@ $changed=@()
 try {
   $parent=Get-Process -Id $owner -ErrorAction SilentlyContinue
   if ($parent) { $parent.WaitForExit() }
-  if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $hash) { throw 'Invalid update digest' }
-  $stage=Join-Path $root ('xenia-stage-'+[guid]::NewGuid())
-  Expand-Archive -LiteralPath $zip -DestinationPath $stage
+  Add-Type -AssemblyName System.IO.Compression
+  $inputFile=[IO.File]::OpenRead($zip)
+  try {
+    $sha=[Security.Cryptography.SHA256]::Create()
+    try { $actual=[BitConverter]::ToString($sha.ComputeHash($inputFile)).Replace('-','') }
+    finally { $sha.Dispose() }
+    if ($actual -ne $hash) { throw 'Invalid update digest' }
+    $inputFile.Position=0
+    $stage=Join-Path $root ('xenia-stage-'+[guid]::NewGuid())
+    [IO.Directory]::CreateDirectory((Join-Path $stage 'steam_net')) | Out-Null
+    $archive=[IO.Compression.ZipArchive]::new($inputFile)
+    try {
+      foreach ($file in $files) {
+        $entry=$archive.GetEntry($file.Replace('\','/'))
+        if (!$entry) { $entry=$archive.GetEntry($file) }
+        if (!$entry -or !$entry.Length) { throw 'Incomplete update' }
+        $outFile=[IO.File]::Create((Join-Path $stage $file))
+        try { $entry.Open().CopyTo($outFile) } finally { $outFile.Dispose() }
+      }
+    } finally { $archive.Dispose() }
+  } finally { $inputFile.Dispose() }
   $backup=Join-Path $root ('canary_netplay_old\'+[guid]::NewGuid())
   [IO.Directory]::CreateDirectory((Join-Path $backup 'steam_net')) | Out-Null
   [IO.Directory]::CreateDirectory((Join-Path $root 'steam_net')) | Out-Null
@@ -263,7 +281,9 @@ CheckForUpdateInfo Updater::CheckForUpdates(
     return result;
   }
   const auto comparison = GetChangelogBetweenCommits(
-      XE_BUILD_COMMIT, release.commit_hash.size() == 40 ? release.commit_hash : release.tag, cancel_flag);
+      XE_BUILD_COMMIT,
+      release.commit_hash.size() == 40 ? release.commit_hash : release.tag,
+      cancel_flag);
   release.response_code = comparison.response_code;
   result.update_available = comparison.response_code == HTTP_STATUS_CODE::HTTP_OK &&
                             comparison.messages.status == "ahead";

@@ -235,7 +235,7 @@ void NetplaySettingsDialog::OnDraw(ImGuiIO& io) {
     ImGui::Spacing();
     ImGui::Separator();
 
-    if (ImGui::Checkbox("Auto Check for Updates", &auto_check_for_updates_)) {
+    if (ImGui::Checkbox("Auto Update on Exit", &auto_check_for_updates_)) {
       emulator_window_->SetAutoCheckForUpdates(auto_check_for_updates_);
     }
 

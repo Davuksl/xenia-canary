@@ -344,8 +344,8 @@ class EmulatorWindow {
 
   std::atomic<bool> frame_rate_update_pending_ = false;
   std::shared_ptr<Updater> updater_;
+  std::atomic<bool> cancel_request{false};
   std::shared_future<CheckForUpdateInfo> update_info_;
-  std::atomic<bool> cancel_request;
 
   std::unique_ptr<DisplayConfigDialog> display_config_dialog_;
   std::unique_ptr<ConsoleSettingsDialog> console_settings_dialog_;

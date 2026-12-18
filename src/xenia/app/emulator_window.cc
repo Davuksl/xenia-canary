@@ -1966,7 +1966,9 @@ void EmulatorWindow::ToggleFriendsDialog() {
 void EmulatorWindow::ToggleUpdaterDialog() {
   if (!updater_dialog_) {
     const bool auto_check_update =
-        update_info_.valid() ? update_info_.get().update_available : false;
+        update_info_.valid() &&
+        update_info_.wait_for(std::chrono::seconds(0)) == std::future_status::ready &&
+        update_info_.get().update_available;
 
     disable_hotkeys_ = true;
 
