@@ -38,3 +38,7 @@ Xenia Web Services lists sessions. Steam P2P carries game traffic when Steam is 
 | Joining stalls | Check Steam status on both PCs. Self-hosters should update [Xenia Web Services](https://github.com/Davuksl/Xenia-WebServices) for Steam ID support. |
 
 [Report a networking bug](https://github.com/Davuksl/xenia-canary/issues/new?template=netplay.yml). Remove IP addresses, Steam IDs, XUIDs and personal paths from logs.
+
+## Automatic updates
+
+The Windows build checks GitHub when Xenia starts. It downloads the latest compatible release in the background, verifies its SHA-256 digest and installs the emulator and Steam helper after you close Xenia. Your next launch uses the new build. Backups are in `canary_netplay_old`. To opt out, set `auto_check_updates = false` under `[General]`. Renamed executables use manual updates.

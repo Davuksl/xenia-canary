@@ -119,6 +119,82 @@ uint32_t Updater::GetRequest(const std::string& endpoint,
   return static_cast<uint32_t>(response_code);
 }
 
+#if XE_PLATFORM_WIN32
+// Paths come from the working directory. Only a numeric PID and a verified
+// hexadecimal digest are interpolated into the command.
+static bool ScheduleInstall(const std::string& digest) {
+  wchar_t system[MAX_PATH]{};
+  const auto size = GetSystemDirectoryW(system, MAX_PATH);
+  if (!size || size >= MAX_PATH) return false;
+  auto shell = std::filesystem::path(system) / L"WindowsPowerShell" /
+               L"v1.0" / L"powershell.exe";
+  std::wstring command = L"\"" + shell.wstring() +
+      L"\" -NoProfile -NonInteractive -Command \"$owner=" +
+      std::to_wstring(GetCurrentProcessId()) + L";$hash='" +
+      std::wstring(digest.begin(), digest.end()) + LR"PS(';
+$ErrorActionPreference='Stop'
+$root=(Get-Location).Path
+$zip=Join-Path $root ('xenia-update-'+$owner+'.zip')
+$log=Join-Path $root 'xenia_canary_update.log'
+$exe='xenia_canary_netplay.exe'
+$files=@('steam_net\steam_api64.dll','steam_net\xenia-steam-net-broker.exe',$exe)
+$changed=@()
+try {
+  $parent=Get-Process -Id $owner -ErrorAction SilentlyContinue
+  if ($parent) { $parent.WaitForExit() }
+  if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $hash) { throw 'Invalid update digest' }
+  $stage=Join-Path $root ('xenia-stage-'+[guid]::NewGuid())
+  Expand-Archive -LiteralPath $zip -DestinationPath $stage
+  $backup=Join-Path $root ('canary_netplay_old\'+[guid]::NewGuid())
+  [IO.Directory]::CreateDirectory((Join-Path $backup 'steam_net')) | Out-Null
+  [IO.Directory]::CreateDirectory((Join-Path $root 'steam_net')) | Out-Null
+  foreach ($file in $files) {
+    $source=Join-Path $stage $file
+    $dest=Join-Path $root $file
+    if (!(Test-Path -LiteralPath $source -PathType Leaf)) { throw 'Incomplete update' }
+    if (Test-Path -LiteralPath $dest) {
+      [IO.File]::Copy($dest,(Join-Path $backup $file))
+    }
+  }
+  foreach ($file in $files) {
+    $dest=Join-Path $root $file
+    $changed+=$file
+    [IO.File]::Copy((Join-Path $stage $file),$dest,$true)
+  }
+  'Installed '+$hash+' backup '+$backup | Out-File -LiteralPath $log
+} catch {
+  $reason=$_.Exception.Message
+  foreach ($file in $changed) {
+    $saved=Join-Path $backup $file
+    try {
+      if (Test-Path -LiteralPath $saved) { [IO.File]::Copy($saved,(Join-Path $root $file),$true) }
+    } catch { $reason+=' rollback failed for '+$file }
+  }
+  $reason | Out-File -LiteralPath $log
+  exit 1
+} finally {
+  if ($stage -and ([IO.Path]::GetDirectoryName($stage) -eq $root) -and
+      ([IO.Path]::GetFileName($stage) -match '^xenia-stage-[0-9a-f-]{36}$')) {
+    Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue
+  }
+  Remove-Item -LiteralPath $zip -Force -ErrorAction SilentlyContinue
+}
+")PS";
+  STARTUPINFOW startup{};
+  startup.cb = sizeof(startup);
+  PROCESS_INFORMATION process{};
+  if (!CreateProcessW(shell.c_str(), command.data(), nullptr, nullptr, FALSE,
+                      CREATE_NO_WINDOW, nullptr,
+                      xe::filesystem::GetExecutableFolder().c_str(), &startup,
+                      &process)) {
+    return false;
+  }
+  CloseHandle(process.hThread);
+  CloseHandle(process.hProcess);
+  return true;
+}
+#endif
+
 std::future<CheckForUpdateInfo> Updater::StartupUpdateCheckAsync(
     std::atomic<bool>& cancel_flag,
     std::function<void(CheckForUpdateInfo)> callback) const {
@@ -134,7 +210,24 @@ CheckForUpdateInfo Updater::StartupUpdateCheck(
     std::function<void(CheckForUpdateInfo)> callback) const {
   auto update_info = CheckForUpdates(cancel_flag);
 
-  if (callback) {
+#if XE_PLATFORM_WIN32
+  const auto& release = update_info.metadata;
+  if (update_info.update_available && !cancel_flag &&
+      std::string_view(XE_BUILD_COMMIT).size() == 40 &&
+      release.commit_hash.size() == 40 && !release.windows_sha256.empty() &&
+      xe::filesystem::GetExecutablePath().filename() == L"xenia_canary_netplay.exe") {
+    const auto zip = xe::filesystem::GetExecutableFolder() /
+        fmt::format("xenia-update-{}.zip", GetCurrentProcessId());
+    if (DownloadFile(release.windows_url, zip.string(), cancel_flag,
+                     [](double, double) {}, release.windows_sha256) ==
+            HTTP_STATUS_CODE::HTTP_OK && !cancel_flag &&
+        ScheduleInstall(release.windows_sha256)) {
+      XELOGI("Updater: verified update scheduled for exit");
+      update_info.update_available = false;
+    }
+  }
+#endif
+  if (callback && !cancel_flag) {
     callback(update_info);
   }
 
@@ -170,7 +263,7 @@ CheckForUpdateInfo Updater::CheckForUpdates(
     return result;
   }
   const auto comparison = GetChangelogBetweenCommits(
-      XE_BUILD_COMMIT, release.tag, cancel_flag);
+      XE_BUILD_COMMIT, release.commit_hash.size() == 40 ? release.commit_hash : release.tag, cancel_flag);
   release.response_code = comparison.response_code;
   result.update_available = comparison.response_code == HTTP_STATUS_CODE::HTTP_OK &&
                             comparison.messages.status == "ahead";
@@ -279,6 +372,28 @@ UpdateMetadata Updater::GetLatestReleaseCommitHash(
     update_metadata.commit_hash = document["target_commitish"].GetString();
   }
 
+  if (document.HasMember("assets") && document["assets"].IsArray()) {
+    const auto name = "Xenia-Canary-Netplay-" + update_metadata.tag +
+                      "-Windows-x64.zip";
+    const auto url = fmt::format("https://github.com/{}/{}/releases/download/{}/{}",
+                                 owner_, repo_, update_metadata.tag, name);
+    for (const auto& asset : document["assets"].GetArray()) {
+      if (!asset.IsObject() || !asset.HasMember("name") ||
+          !asset["name"].IsString() || name != asset["name"].GetString() ||
+          !asset.HasMember("browser_download_url") ||
+          !asset["browser_download_url"].IsString() ||
+          url != asset["browser_download_url"].GetString() ||
+          !asset.HasMember("digest") || !asset["digest"].IsString()) {
+        continue;
+      }
+      const std::string digest = asset["digest"].GetString();
+      if (digest.starts_with("sha256:") && digest.size() == 71 &&
+          digest.find_first_not_of("0123456789abcdef", 7) == std::string::npos) {
+        update_metadata.windows_url = url;
+        update_metadata.windows_sha256 = digest.substr(7);
+      }
+    }
+  }
   return update_metadata;
 }
 

@@ -25,6 +25,8 @@ namespace xe {
 namespace app {
 
 struct UpdateMetadata {
+  std::string windows_url;
+  std::string windows_sha256;
   std::string commit_hash;
   std::string tag;
   std::string published_date;

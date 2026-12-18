@@ -83,8 +83,7 @@ DEFINE_bool(controller_hotkeys, false, "Hotkeys for Xbox and PS controllers.",
             "General");
 
 DEFINE_bool(auto_check_updates, true,
-            "Automatically check for updates on startup and notify if any are "
-            "available.",
+            "Check on startup and install verified Windows updates on exit.",
             "General");
 
 DEFINE_string(
