@@ -28,6 +28,12 @@ Play supported Xbox 360 games with friends on Windows. This fork uses [Xenia Web
 
 [Multiplayer setup and troubleshooting](docs/netplay-en.md) Â· [Report a network issue](https://github.com/Davuksl/xenia-canary/issues/new?template=netplay.yml)
 
+<p align="center">
+  <img src="assets/minecraft-steam-netplay.png" width="100%" alt="Three Minecraft players standing together in a desert next to a savanna">
+  <br>
+  <em>Minecraft: Xbox 360 Edition · Three friends playing together over Steam P2P</em>
+</p>
+
 ## Graphics
 
 New installations use Direct3D 12 with synchronous shader compilation, AMD FidelityFX Super Resolution 1.0 and dithering. Launch with `--gpu=vulkan` to try Vulkan.
