@@ -82,17 +82,8 @@ bool SessionObjectJSON::Deserialize(const rapidjson::Value& obj) {
     Port(obj["port"].GetInt());
   }
 
-  // Relay support
-  if (obj.HasMember("relayIp")) {
-    RelayIP(obj["relayIp"].GetString());
-  }
-
-  if (obj.HasMember("relayPort")) {
-    RelayPort(obj["relayPort"].GetInt());
-  }
-
-  if (obj.HasMember("relayToken")) {
-    RelayToken(obj["relayToken"].GetString());
+  if (obj.HasMember("steamId") && obj["steamId"].IsString()) {
+    SteamID(obj["steamId"].GetString());
   }
 
   // GetDetails
@@ -173,14 +164,10 @@ bool SessionObjectJSON::Serialize(
   writer->String("xlast_src");
   writer->String(xlast_src_);
 
-  // Relay fields
-  if (HasRelay()) {
-    writer->String("relayIp");
-    writer->String(relay_ip_);
-    writer->String("relayPort");
-    writer->Uint(relay_port_);
-    writer->String("relayToken");
-    writer->String(relay_token_);
+  // Steam fields
+  if (HasSteamID()) {
+    writer->String("steamId");
+    writer->String(steam_id_);
   }
 
   writer->EndObject();

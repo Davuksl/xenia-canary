@@ -110,8 +110,6 @@ class XLiveAPI {
 
   bool IsConnectedToServer() const;
 
-  static int GetActiveRelayCount();
-
   uint16_t GetPlayerPort() const;
 
   int8_t GetVersionStatus() const;
@@ -152,16 +150,6 @@ class XLiveAPI {
 
   const std::unique_ptr<SessionObjectJSON> SessionDetails(uint64_t sessionId);
 
-  // Get relay info for a session
-  struct RelayInfo {
-    std::string relay_ip;
-    uint16_t relay_port = 0;
-    std::string relay_token;
-    bool has_relay = false;
-  };
-
-  RelayInfo GetSessionRelayInfo(uint64_t sessionId);
-
   std::unique_ptr<SessionObjectJSON> XSessionMigration(
       uint64_t sessionId, XGI_SESSION_MIGRATE* data);
 
@@ -201,16 +189,6 @@ class XLiveAPI {
   std::unique_ptr<ServicesObjectJSON> GetServices();
 
   bool Heartbeat() const;
-
-  // Relay allocation (TURN-like)
-  struct RelayAllocation {
-    std::string relay_ip;
-    uint16_t relay_port;
-    std::string token;
-    uint32_t lifetime;  // seconds
-  };
-
-  std::optional<RelayAllocation> AllocateRelay(uint64_t session_id, const std::string& peer_xuid);
 
   void SessionJoinRemote(uint64_t sessionId,
                          const std::unordered_map<uint64_t, bool> members);
@@ -290,17 +268,7 @@ class XLiveAPI {
 
   std::string GetDefaultPublicServer() const { return default_public_server_; };
 
-  // Relay configuration
-  std::string GetRelayServer() const { return relay_server_; };
-  void SetRelayServer(const std::string& server) { relay_server_ = server; };
-
-  uint16_t GetRelayPort() const { return relay_port_; };
-  void SetRelayPort(uint16_t port) { relay_port_ = port; };
-
-  bool IsRelayEnabled() const { return relay_enabled_; };
-  void SetRelayEnabled(bool enabled) { relay_enabled_ = enabled; };
-
-  bool IsXUIDMismatched() const { return xuid_mismatch_; };
+  bool IsXUIDMismatched() const { return xuid_mismatch_; }
 
   void SetXUIDMismatch(bool state) { xuid_mismatch_ = state; };
 
@@ -330,7 +298,13 @@ class XLiveAPI {
 
   inline static std::map<uint32_t, uint64_t> sessionIdCache = {};
   inline static std::map<uint32_t, uint64_t> macAddressCache = {};
+  inline static std::map<uint32_t, uint64_t> steamIdCache = {};
   inline static std::mutex xnaddrCacheMutex;
+
+  // Looks up a peer's SteamID from its guest IP (network byte order key).
+  static uint64_t GetSteamIDForIP(uint32_t ip);
+  static uint32_t GetIPForSteamID(uint64_t steam_id);
+  static void CacheSteamIDForIP(uint32_t ip, uint64_t steam_id);
 
  private:
   const std::string default_local_server_ = "192.168.0.1:36000/";
@@ -359,11 +333,6 @@ class XLiveAPI {
   std::future<sockaddr_in> whoami_result_;
 
   std::map<uint32_t, std::vector<uint8_t>> cached_gamerpics = {};
-
-  // Relay configuration
-  std::string relay_server_ = "45.80.228.61";
-  uint16_t relay_port_ = 3074;
-  bool relay_enabled_ = true;
 
   // Heartbeat timeout tracking
   struct HeartbeatInfo {

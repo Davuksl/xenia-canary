@@ -65,6 +65,18 @@ class PlayerObjectJSON : public BaseObjectJSON {
   const uint16_t& Port() const { return port_; }
   void Port(const uint16_t& port) { port_ = port; }
 
+  const std::string& SteamID() const { return steam_id_; }
+  void SteamID(const std::string& steam_id) { steam_id_ = steam_id; }
+
+  bool HasSteamID() const { return !steam_id_.empty(); }
+
+  uint64_t SteamID_UInt() const {
+    if (steam_id_.empty()) {
+      return 0;
+    }
+    return string_util::from_string<uint64_t>(steam_id_);
+  }
+
  private:
   xe::be<uint64_t> xuid_;
   std::string hostAddress_;
@@ -74,6 +86,7 @@ class PlayerObjectJSON : public BaseObjectJSON {
   xe::be<uint64_t> sessionId_;
   std::map<uint32_t, std::vector<xam::UserSetting>> settings_;
   uint16_t port_;
+  std::string steam_id_;
 };
 
 }  // namespace kernel

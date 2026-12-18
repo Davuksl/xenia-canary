@@ -1753,7 +1753,3 @@ XE_EXPORT(xam,      0x00000B45, XamLoaderRebootToServerDash,                    
 XE_EXPORT(xam,      0x00000B46, XamIsDataCenterMode,                                        kFunction),
 XE_EXPORT(xam,      0x00000B48, XamUserGetXUIDForTFA,                                       kFunction),
 XE_EXPORT(xam,      0x00000B4A, XamVerifyXSignerSignature,                                  kFunction),
-
-// XNet Relay functions for P2P fallback
-XE_EXPORT(xam,      0x00000B4B, NetDll_XNetAllocateRelay,                                   kFunction),
-XE_EXPORT(xam,      0x00000B4C, NetDll_XNetRelayConnect,                                    kFunction),

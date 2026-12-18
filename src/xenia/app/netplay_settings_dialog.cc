@@ -12,6 +12,7 @@
 #include "xenia/app/emulator_window.h"
 #include "xenia/base/logging.h"
 #include "xenia/base/system.h"
+#include "xenia/kernel/steam_net.h"
 
 DECLARE_string(api_address);
 
@@ -523,22 +524,18 @@ void NetplayStatusDialog::OnDraw(ImGuiIO& io) {
       upnp_state = "UPnP: Disabled";
     }
 
-    // Relay status
-    std::string relay_state;
-    if (xlive_api->IsRelayEnabled()) {
-      int active_relays = xlive_api->GetActiveRelayCount();
-      if (active_relays > 0) {
-        relay_state = fmt::format("Relay: Connected ({} active) - {}:{}",
-                                  active_relays,
-                                  xlive_api->GetRelayServer(),
-                                  xlive_api->GetRelayPort());
-      } else {
-        relay_state = fmt::format("Relay: Enabled (waiting for connection) - {}:{}",
-                                  xlive_api->GetRelayServer(),
-                                  xlive_api->GetRelayPort());
-      }
+    // Steamworks P2P status
+    std::string steam_state;
+    const auto& steam_net = xe::kernel::SteamNet::Get();
+    if (steam_net.IsInitialized()) {
+      const uint64_t steam_id = steam_net.GetLocalSteamID();
+      const size_t peers = steam_net.GetActivePeerCount();
+      steam_state = fmt::format("Steam: Connected (ID {}, {} peer{})",
+                                steam_id, peers, peers == 1 ? "" : "s");
+    } else if (steam_net.IsFailed()) {
+      steam_state = "Steam: Unavailable (Steam client not running?)";
     } else {
-      relay_state = "Relay: Disabled";
+      steam_state = "Steam: Pending Initialization";
     }
 
     ImGui::Text(xlive_api_state.c_str());
@@ -547,7 +544,7 @@ void NetplayStatusDialog::OnDraw(ImGuiIO& io) {
     ImGui::Text(upnp_state.c_str());
     ImGui::Spacing();
 
-    ImGui::Text(relay_state.c_str());
+    ImGui::Text(steam_state.c_str());
     ImGui::Spacing();
 
     if (is_failed) {

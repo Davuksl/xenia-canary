@@ -88,7 +88,7 @@ DEFINE_bool(auto_check_updates, true,
             "General");
 
 DEFINE_string(
-    postprocess_antialiasing, "",
+    postprocess_antialiasing, "none",
     "Post-processing anti-aliasing effect to apply to the image output of the "
     "game.\n"
     "Using post-process anti-aliasing is heavily recommended when AMD "
@@ -105,7 +105,7 @@ DEFINE_string(
     "(39).",
     "Display");
 DEFINE_string(
-    postprocess_scaling_and_sharpening, "",
+    postprocess_scaling_and_sharpening, "fsr",
     "Post-processing effect to use for resampling and/or sharpening of the "
     "final display output.\n"
     "Use: [bilinear, cas, fsr]\n"
@@ -123,7 +123,7 @@ DEFINE_string(
     "Display");
 DEFINE_double(
     postprocess_ffx_cas_additional_sharpness,
-    xe::ui::Presenter::GuestOutputPaintConfig::kCasAdditionalSharpnessDefault,
+    1.0,
     "Additional sharpness for AMD FidelityFX Contrast Adaptive Sharpening "
     "(CAS), from 0 to 1.\n"
     "Higher is sharper.",

@@ -56,6 +56,18 @@ class SocketTransport {
   virtual bool Open(int af, int type, int protocol) = 0;
   virtual int Close() = 0;
 
+  // Native handle used by TransportSelect to wait for readiness.
+  virtual uint64_t native_handle() const = 0;
+  // Guest port the socket is bound to, for transports that route by guest
+  // port. Host sockets ignore it.
+  virtual void SetGuestPort(uint16_t guest_port) {}
+  // True when data is queued by the transport itself (e.g. from Steam) rather
+  // than on the host socket.
+  virtual bool HasPendingRead() const { return false; }
+  // True when packets can arrive without the host socket reporting readiness,
+  // so select has to wake periodically and poll HasPendingRead.
+  virtual bool NeedsPolling() const { return false; }
+
   virtual int GetOption(int level, int optname, void* value,
                         socklen_t* len) = 0;
   virtual int SetOption(int level, int optname, const void* value,
@@ -131,6 +143,10 @@ class TransportSelect {
   bool use_read_;
   bool use_write_;
   bool use_except_;
+
+  std::vector<SocketTransport*> read_transports_;
+  bool HasPendingRead() const;
+  bool NeedsPolling() const;
 
   fd_set read_ = {};
   fd_set write_ = {};

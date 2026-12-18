@@ -11,7 +11,9 @@
 
 #include <mstcpip.h>
 #include <mswsock.h>
+#include <algorithm>
 #include <chrono>
+#include <optional>
 
 #include "xenia/base/byte_order.h"
 #include "xenia/kernel/xsocket.h"
@@ -283,9 +285,76 @@ int HostTransport::Select(bool write, long timeout_us) {
 }
 
 int TransportSelect::Wait(uint32_t nfds, timeval* timeout) {
-  return ReportHostError(select(nfds, use_read_ ? &read_ : nullptr,
-                                use_write_ ? &write_ : nullptr,
-                                use_except_ ? &except_ : nullptr, timeout));
+  if (!NeedsPolling()) {
+    return ReportHostError(select(nfds, use_read_ ? &read_ : nullptr,
+                                  use_write_ ? &write_ : nullptr,
+                                  use_except_ ? &except_ : nullptr, timeout));
+  }
+
+  const fd_set read_orig = read_;
+  const fd_set write_orig = write_;
+  const fd_set except_orig = except_;
+  using Clock = std::chrono::steady_clock;
+  std::optional<Clock::time_point> deadline;
+  if (timeout) {
+    deadline = Clock::now() + std::chrono::seconds(timeout->tv_sec) +
+               std::chrono::microseconds(timeout->tv_usec);
+  }
+  const bool zero_timeout =
+      timeout && timeout->tv_sec == 0 && timeout->tv_usec == 0;
+
+  const auto clear_sets = [this] {
+    FD_ZERO(&read_);
+    FD_ZERO(&write_);
+    FD_ZERO(&except_);
+  };
+
+  while (true) {
+    if (HasPendingRead()) {
+      clear_sets();
+      return 1;
+    }
+
+    read_ = read_orig;
+    write_ = write_orig;
+    except_ = except_orig;
+
+    timeval slice = {};
+    if (deadline) {
+      const auto remaining =
+          std::chrono::duration_cast<std::chrono::microseconds>(*deadline -
+                                                                Clock::now())
+              .count();
+      if (remaining <= 0) {
+        clear_sets();
+        return 0;
+      }
+      const auto wait_us = std::min<int64_t>(remaining, 10000);
+      slice.tv_sec = static_cast<long>(wait_us / 1000000);
+      slice.tv_usec = static_cast<long>(wait_us % 1000000);
+    } else {
+      slice.tv_sec = 0;
+      slice.tv_usec = 10000;
+    }
+
+    const int ret = ReportHostError(
+        select(nfds, use_read_ ? &read_ : nullptr,
+               use_write_ ? &write_ : nullptr,
+               use_except_ ? &except_ : nullptr, &slice));
+    if (ret != 0) {
+      return ret;
+    }
+    if (HasPendingRead()) {
+      clear_sets();
+      return 1;
+    }
+    if (zero_timeout) {
+      return 0;
+    }
+    if (deadline && Clock::now() >= *deadline) {
+      return 0;
+    }
+  }
 }
 
 }  // namespace kernel

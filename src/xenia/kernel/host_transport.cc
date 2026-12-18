@@ -22,9 +22,8 @@ namespace kernel {
 
 namespace {
 
-// Every transport is a HostTransport until another kind exists.
 uint64_t HandleOf(const SocketTransport* transport) {
-  return static_cast<const HostTransport*>(transport)->native_handle();
+  return transport->native_handle();
 }
 
 // Winsock's FD_ISSET takes a non-const set.
@@ -131,7 +130,32 @@ TransportSelect::TransportSelect(bool use_read, bool use_write, bool use_except)
 void TransportSelect::AddRead(SocketTransport* transport) {
   const uint64_t handle = HandleOf(transport);
   FD_SET(handle, &read_);
+  read_transports_.push_back(transport);
   highest_ = std::max(highest_, static_cast<int>(handle));
+}
+
+bool TransportSelect::HasPendingRead() const {
+  if (!use_read_) {
+    return false;
+  }
+  for (const SocketTransport* transport : read_transports_) {
+    if (transport && transport->HasPendingRead()) {
+      return true;
+    }
+  }
+  return false;
+}
+
+bool TransportSelect::NeedsPolling() const {
+  if (!use_read_) {
+    return false;
+  }
+  for (const SocketTransport* transport : read_transports_) {
+    if (transport && transport->NeedsPolling()) {
+      return true;
+    }
+  }
+  return false;
 }
 
 void TransportSelect::AddWrite(SocketTransport* transport) {
@@ -155,6 +179,9 @@ void TransportSelect::AddExcept(SocketTransport* transport) {
 }
 
 bool TransportSelect::IsReadable(SocketTransport* transport) const {
+  if (use_read_ && transport && transport->HasPendingRead()) {
+    return true;
+  }
   return IsSet(HandleOf(transport), read_);
 }
 

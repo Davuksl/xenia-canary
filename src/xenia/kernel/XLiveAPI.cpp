@@ -22,7 +22,7 @@
 #include "xenia/base/string_util.h"
 #include "xenia/emulator.h"
 #include "xenia/kernel/XLiveAPI.h"
-#include "xenia/kernel/relay_transport.h"
+#include "xenia/kernel/steam_net.h"
 #include "xenia/kernel/user_module.h"
 #include "xenia/kernel/util/curl_utils.h"
 #include "xenia/kernel/util/friends_util.h"
@@ -62,16 +62,6 @@ DEFINE_int32(discord_presence_user_index, 0,
              "User profile index used for Discord rich presence [0, 3].",
              "Live");
 
-// Relay configuration
-DEFINE_string(relay_server, "45.80.228.61",
-              "Relay server IP address for P2P fallback", "Live");
-
-DEFINE_int32(relay_port, 3074,
-             "Relay server UDP port for P2P fallback", "Live");
-
-DEFINE_bool(relay_enabled, true,
-            "Enable P2P relay fallback for double NAT scenarios", "Live");
-
 using namespace rapidjson;
 
 // TODO:
@@ -87,17 +77,13 @@ XLiveAPI::XLiveAPI() {
     initialized_ = InitState::Failed;
   }
 
-  // Initialize relay settings from cvars
-  relay_server_ = cvars::relay_server;
-  relay_port_ = static_cast<uint16_t>(cvars::relay_port);
-  relay_enabled_ = cvars::relay_enabled;
-
   PrintLibcurlDetails();
 }
 
 XLiveAPI::~XLiveAPI() {
   // TODO(Adrian): Cleanup libcurl multiplexing handles.
   StopHeartbeatMonitor();
+  SteamNet::Get().Shutdown();
 }
 
 void XLiveAPI::PrintLibcurlDetails() {
@@ -162,6 +148,11 @@ void XLiveAPI::GetXnAddrFromSessionObject(SessionObjectJSON session,
   memcpy(XnAddr_ptr->abEnet, mac_address.raw(), MacAddress::MacAddressSize);
 
   XnAddr_ptr->wPortOnline = session.Port();
+
+  if (session.HasSteamID()) {
+    CacheSteamIDForIP(ip_to_in_addr(session.HostAddress()).s_addr,
+                      session.SteamID_UInt());
+  }
 
   // 545407F2 will fail to join session if platform type does not match host's
   // platform type
@@ -348,6 +339,11 @@ void XLiveAPI::Init() {
     return;
   }
 
+  // Bring up Steam networking early so sockets created by the title can route
+  // peer traffic over Steam P2P/SDR. Failure is non-fatal: sockets fall back to
+  // direct host networking.
+  SteamNet::Get().Initialize();
+
   RefreshNetworkMode(false);
 
   if (!IsConnectedToServer()) {
@@ -462,16 +458,40 @@ bool XLiveAPI::IsConnectedToServer() const {
 
 uint16_t XLiveAPI::GetPlayerPort() const { return 36000; }
 
-int XLiveAPI::GetActiveRelayCount() {
-  return RelayTransport::GetActiveRelayCount();
+int8_t XLiveAPI::GetVersionStatus() const { return version_status_; }
+
+uint64_t XLiveAPI::GetSteamIDForIP(uint32_t ip) {
+  std::lock_guard lock(xnaddrCacheMutex);
+  const auto it = steamIdCache.find(ip);
+  return it != steamIdCache.end() ? it->second : 0;
 }
 
-int8_t XLiveAPI::GetVersionStatus() const { return version_status_; }
+uint32_t XLiveAPI::GetIPForSteamID(uint64_t steam_id) {
+  if (!steam_id) {
+    return 0;
+  }
+  std::lock_guard lock(xnaddrCacheMutex);
+  for (const auto& [ip, cached_steam_id] : steamIdCache) {
+    if (cached_steam_id == steam_id) {
+      return ip;
+    }
+  }
+  return 0;
+}
+
+void XLiveAPI::CacheSteamIDForIP(uint32_t ip, uint64_t steam_id) {
+  if (!ip || !steam_id) {
+    return;
+  }
+  std::lock_guard lock(xnaddrCacheMutex);
+  steamIdCache[ip] = steam_id;
+}
 
 void XLiveAPI::clearXnaddrCache() {
   std::lock_guard lock(xnaddrCacheMutex);
   sessionIdCache.clear();
   macAddressCache.clear();
+  steamIdCache.clear();
 }
 
 // Request data from the server
@@ -939,6 +959,11 @@ std::unique_ptr<HTTPResponseObjectJSON> XLiveAPI::RegisterPlayer(
   player.MacAddress(mac_address.to_uint64());
   player.Settings(settings);
 
+  const uint64_t local_steam_id = SteamNet::Get().GetLocalSteamID();
+  if (local_steam_id) {
+    player.SteamID(fmt::format("{}", local_steam_id));
+  }
+
   std::string player_output;
   bool valid = player.Serialize(player_output);
   assert_true(valid);
@@ -1015,6 +1040,11 @@ std::unique_ptr<PlayerObjectJSON> XLiveAPI::FindPlayer(std::string ip) {
   }
 
   player = response->Deserialize<PlayerObjectJSON>();
+
+  if (player && player->HasSteamID()) {
+    CacheSteamIDForIP(ip_to_in_addr(player->HostAddress()).s_addr,
+                      player->SteamID_UInt());
+  }
 
   XELOGI("Requesting {:016X} player details.", player->XUID().get());
 
@@ -1135,6 +1165,11 @@ std::vector<std::unique_ptr<SessionObjectJSON>> XLiveAPI::GetTitleSessions(
     bool valid = session->Deserialize(object_ptr->GetObj());
     assert_true(valid);
 
+    if (session->HasSteamID()) {
+      CacheSteamIDForIP(ip_to_in_addr(session->HostAddress()).s_addr,
+                        session->SteamID_UInt());
+    }
+
     sessions.push_back(std::move(session));
   }
 
@@ -1243,6 +1278,11 @@ const std::vector<std::unique_ptr<SessionObjectJSON>> XLiveAPI::SessionSearch(
     bool valid = session->Deserialize(object_ptr->GetObj());
     assert_true(valid);
 
+    if (session->HasSteamID()) {
+      CacheSteamIDForIP(ip_to_in_addr(session->HostAddress()).s_addr,
+                        session->SteamID_UInt());
+    }
+
     sessions.push_back(std::move(session));
   }
 
@@ -1271,43 +1311,14 @@ const std::unique_ptr<SessionObjectJSON> XLiveAPI::SessionDetails(
 
   session = response->Deserialize<SessionObjectJSON>();
 
-  // Add relay info if enabled and session doesn't have it
-  if (relay_enabled_ && session && !session->HasRelay()) {
-    session->RelayIP(relay_server_);
-    session->RelayPort(relay_port_);
-    // Generate a simple token based on session ID
-    std::string token = fmt::format("{:016x}", sessionId);
-    session->RelayToken(token);
-    XELOGI("Added relay info to session: {}:{}", relay_server_, relay_port_);
+  if (session && session->HasSteamID()) {
+    CacheSteamIDForIP(ip_to_in_addr(session->HostAddress()).s_addr,
+                      session->SteamID_UInt());
   }
 
   XELOGI("Requesting Session Details.");
 
   return session;
-}
-
-XLiveAPI::RelayInfo XLiveAPI::GetSessionRelayInfo(uint64_t sessionId) {
-  RelayInfo info;
-
-  if (!relay_enabled_) {
-    return info;
-  }
-
-  auto session = SessionDetails(sessionId);
-  if (session && session->HasRelay()) {
-    info.relay_ip = session->RelayIP();
-    info.relay_port = session->RelayPort();
-    info.relay_token = session->RelayToken();
-    info.has_relay = true;
-  } else if (relay_enabled_) {
-    // Fallback to default relay config
-    info.relay_ip = relay_server_;
-    info.relay_port = relay_port_;
-    info.relay_token = fmt::format("{:016x}", sessionId);
-    info.has_relay = true;
-  }
-
-  return info;
 }
 
 std::unique_ptr<SessionObjectJSON> XLiveAPI::XSessionMigration(
@@ -1338,6 +1349,14 @@ std::unique_ptr<SessionObjectJSON> XLiveAPI::XSessionMigration(
                 doc.GetAllocator());
   doc.AddMember("port", GetPlayerPort(), doc.GetAllocator());
 
+  const uint64_t local_steam_id = SteamNet::Get().GetLocalSteamID();
+  if (local_steam_id) {
+    doc.AddMember("steamId",
+                  Value(fmt::format("{}", local_steam_id).c_str(),
+                        doc.GetAllocator()),
+                  doc.GetAllocator());
+  }
+
   rapidjson::StringBuffer buffer;
   PrettyWriter<rapidjson::StringBuffer> writer(buffer);
   doc.Accept(writer);
@@ -1361,6 +1380,11 @@ std::unique_ptr<SessionObjectJSON> XLiveAPI::XSessionMigration(
   }
 
   session = response->Deserialize<SessionObjectJSON>();
+
+  if (session && session->HasSteamID()) {
+    CacheSteamIDForIP(ip_to_in_addr(session->HostAddress()).s_addr,
+                      session->SteamID_UInt());
+  }
 
   XELOGI("Sent XSessionMigration data.");
 
@@ -1725,13 +1749,9 @@ void XLiveAPI::XSessionCreate(uint64_t sessionId, XGI_SESSION_CREATE* data) {
   session.MacAddress(GetConsoleMacAddress().to_string());
   session.Port(GetPlayerPort());
 
-  // Add relay info for P2P fallback
-  if (relay_enabled_) {
-    session.RelayIP(relay_server_);
-    session.RelayPort(relay_port_);
-    std::string token = fmt::format("{:016x}", sessionId);
-    session.RelayToken(token);
-    XELOGI("Added relay info to new session: {}:{}", relay_server_, relay_port_);
+  const uint64_t local_steam_id = SteamNet::Get().GetLocalSteamID();
+  if (local_steam_id) {
+    session.SteamID(fmt::format("{}", local_steam_id));
   }
 
   if (matchmaking_queries_base64.has_value()) {
@@ -1903,6 +1923,11 @@ SessionObjectJSON XLiveAPI::XSessionGet(uint64_t sessionId) {
 
   session = response->Deserialize<SessionObjectJSON>();
 
+  if (session && session->HasSteamID()) {
+    CacheSteamIDForIP(ip_to_in_addr(session->HostAddress()).s_addr,
+                      session->SteamID_UInt());
+  }
+
   return *session;
 }
 
@@ -1956,24 +1981,6 @@ void XLiveAPI::ResetTitleState() {
   xlsp_servers_cached_ = false;
   xlsp_servers_.clear();
   qos_payload_cache_.clear();
-}
-
-std::optional<XLiveAPI::RelayAllocation> XLiveAPI::AllocateRelay(
-    uint64_t session_id, const std::string& peer_xuid) {
-  if (!relay_enabled_) {
-    return std::nullopt;
-  }
-
-  // For now, return static relay info
-  // In the future, this could call the relay server API to get dynamic allocations
-  RelayAllocation allocation;
-  allocation.relay_ip = relay_server_;
-  allocation.relay_port = relay_port_;
-  allocation.token = fmt::format("{:016x}:{}", session_id, peer_xuid);
-  allocation.lifetime = 3600;  // 1 hour
-
-  XELOGI("Allocated relay for session {:016x}: {}:{}", session_id, allocation.relay_ip, allocation.relay_port);
-  return allocation;
 }
 
 std::unique_ptr<ServicesObjectJSON> XLiveAPI::GetServices() {

@@ -866,3 +866,12 @@ set(UPNPC_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 set(UPNPC_BUILD_SAMPLE OFF CACHE BOOL "" FORCE)
 set(UPNPC_NO_INSTALL ON CACHE BOOL "" FORCE)
 add_subdirectory(miniupnp/miniupnpc EXCLUDE_FROM_ALL)
+
+# ==============================================================================
+# Steamworks SDK (Steam P2P networking)
+# ==============================================================================
+if(WIN32)
+  include(${CMAKE_CURRENT_SOURCE_DIR}/steamworks/FindSteamworks.cmake)
+  # Imported targets are directory-scoped by default; expose it to src/ targets.
+  set_target_properties(Steamworks PROPERTIES IMPORTED_GLOBAL TRUE)
+endif()

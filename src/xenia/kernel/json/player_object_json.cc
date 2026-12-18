@@ -63,6 +63,10 @@ bool PlayerObjectJSON::Deserialize(const rapidjson::Value& obj) {
     Port(obj["port"].GetInt());
   }
 
+  if (obj.HasMember("steamId") && obj["steamId"].IsString()) {
+    SteamID(obj["steamId"].GetString());
+  }
+
   return true;
 }
 
@@ -104,6 +108,11 @@ bool PlayerObjectJSON::Serialize(
   }
 
   writer->EndObject();
+
+  if (HasSteamID()) {
+    writer->String("steamId");
+    writer->String(steam_id_);
+  }
 
   writer->EndObject();
 

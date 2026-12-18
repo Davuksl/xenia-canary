@@ -74,6 +74,7 @@ class SDLInputDriver final : public InputDriver {
   };
 
   void HandleEvent(const SDL_Event& event);
+  void PollControllerState(ControllerState& controller, size_t user_index);
   void OnControllerDeviceAdded(const SDL_Event& event);
   void OnControllerDeviceRemoved(const SDL_Event& event);
   void OnControllerDeviceAxisMotion(const SDL_Event& event);

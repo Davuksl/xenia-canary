@@ -121,17 +121,43 @@ X_RESULT InputSystem::GetState(uint32_t user_index, uint32_t flags,
     return X_ERROR_DEVICE_NOT_CONNECTED;
   }
 
+  InputDriver* connected_driver = nullptr;
+  X_INPUT_STATE connected_state = {};
   for (auto& driver : filtered_drivers) {
-    X_RESULT result = driver->GetState(user_index, out_state);
-    if (result == X_ERROR_SUCCESS) {
-      UpdateUsedSlot(driver, user_index, true);
-      AdjustDeadzoneLevels(user_index, &out_state->gamepad);
-
-      if (out_state->gamepad.buttons != 0) {
-        last_used_slot = user_index;
-      }
-      return result;
+    X_INPUT_STATE state = {};
+    X_RESULT result = driver->GetState(user_index, &state);
+    if (result != X_ERROR_SUCCESS) {
+      continue;
     }
+
+    if (!connected_driver) {
+      connected_driver = driver;
+      connected_state = state;
+    }
+
+    const auto& gamepad = state.gamepad;
+    const bool has_input = gamepad.buttons || gamepad.left_trigger ||
+                           gamepad.right_trigger || gamepad.thumb_lx ||
+                           gamepad.thumb_ly || gamepad.thumb_rx ||
+                           gamepad.thumb_ry;
+    if (!has_input) {
+      continue;
+    }
+
+    *out_state = state;
+    UpdateUsedSlot(driver, user_index, true);
+    AdjustDeadzoneLevels(user_index, &out_state->gamepad);
+    if (out_state->gamepad.buttons != 0) {
+      last_used_slot = user_index;
+    }
+    return X_ERROR_SUCCESS;
+  }
+
+  if (connected_driver) {
+    *out_state = connected_state;
+    UpdateUsedSlot(connected_driver, user_index, true);
+    AdjustDeadzoneLevels(user_index, &out_state->gamepad);
+    return X_ERROR_SUCCESS;
   }
   UpdateUsedSlot(nullptr, user_index, false);
   return X_ERROR_DEVICE_NOT_CONNECTED;

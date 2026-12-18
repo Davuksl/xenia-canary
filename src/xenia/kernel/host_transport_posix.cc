@@ -15,6 +15,7 @@
 #include <cerrno>
 #include <chrono>
 #include <cstring>
+#include <optional>
 
 #include "xenia/base/byte_order.h"
 #include "xenia/kernel/xsocket.h"
@@ -593,32 +594,102 @@ int TransportSelect::Wait(uint32_t, timeval* timeout) {
     return errored;
   };
 
-  // select doesn't end the wait for an error in the except set, so don't wait
-  // when one is already there.
-  const bool errored = mark_errored();
-  timeval no_wait = {};
-
-  int ret = ReportHostError(select(highest_ + 1, use_read_ ? &read_ : nullptr,
-                                   use_write_ ? &write_ : nullptr,
-                                   use_except_ ? &except_ : nullptr,
-                                   errored ? &no_wait : timeout));
-
-  if (ret == X_SOCKET_ERROR) {
-    return ret;
+  const bool polling = NeedsPolling();
+  using Clock = std::chrono::steady_clock;
+  std::optional<Clock::time_point> deadline;
+  if (timeout) {
+    deadline = Clock::now() + std::chrono::seconds(timeout->tv_sec) +
+               std::chrono::microseconds(timeout->tv_usec);
   }
+  const bool zero_timeout =
+      timeout && timeout->tv_sec == 0 && timeout->tv_usec == 0;
 
-  if (!errored) {
-    mark_errored();
-  }
+  const fd_set read_orig = read_;
+  const fd_set write_orig = write_;
+  const fd_set except_orig = except_;
 
-  // Count the errored sockets the host left out of the except set.
-  for (const uint64_t handle : except_handles_) {
-    if (FD_ISSET(handle, &errored_) && !FD_ISSET(handle, &except_)) {
-      ret++;
+  const auto clear_sets = [this] {
+    FD_ZERO(&read_);
+    FD_ZERO(&write_);
+    FD_ZERO(&except_);
+  };
+
+  while (true) {
+    if (polling && HasPendingRead()) {
+      clear_sets();
+      return 1;
     }
-  }
 
-  return ret;
+    if (polling) {
+      read_ = read_orig;
+      write_ = write_orig;
+      except_ = except_orig;
+    }
+
+    // select doesn't end the wait for an error in the except set, so don't wait
+    // when one is already there.
+    const bool errored = mark_errored();
+    timeval no_wait = {};
+    timeval slice = {};
+    timeval* wait_timeout = errored ? &no_wait : timeout;
+
+    if (polling && !errored) {
+      if (deadline) {
+        const auto remaining =
+            std::chrono::duration_cast<std::chrono::microseconds>(*deadline -
+                                                                  Clock::now())
+                .count();
+        if (remaining <= 0) {
+          clear_sets();
+          return 0;
+        }
+        const auto wait_us = std::min<int64_t>(remaining, 10000);
+        slice.tv_sec = static_cast<long>(wait_us / 1000000);
+        slice.tv_usec = static_cast<long>(wait_us % 1000000);
+      } else {
+        slice.tv_sec = 0;
+        slice.tv_usec = 10000;
+      }
+      wait_timeout = &slice;
+    }
+
+    const int ret = ReportHostError(
+        select(highest_ + 1, use_read_ ? &read_ : nullptr,
+               use_write_ ? &write_ : nullptr,
+               use_except_ ? &except_ : nullptr, wait_timeout));
+
+    if (ret == X_SOCKET_ERROR) {
+      return ret;
+    }
+
+    if (polling && ret == 0 && !errored) {
+      if (HasPendingRead()) {
+        clear_sets();
+        return 1;
+      }
+      if (zero_timeout) {
+        return 0;
+      }
+      if (deadline && Clock::now() >= *deadline) {
+        return 0;
+      }
+      continue;
+    }
+
+    if (!errored) {
+      mark_errored();
+    }
+
+    // Count the errored sockets the host left out of the except set.
+    int total = ret;
+    for (const uint64_t handle : except_handles_) {
+      if (FD_ISSET(handle, &errored_) && !FD_ISSET(handle, &except_)) {
+        total++;
+      }
+    }
+
+    return total;
+  }
 }
 
 }  // namespace kernel

@@ -237,10 +237,6 @@ class XSocket : public XObject {
 
   int WSACancelOverlappedIO();
 
-  // Configure relay for this socket (used when joining a session)
-  void ConfigureRelay(const std::string& relay_ip, uint16_t relay_port,
-                      const std::string& token, const XNKID& session_id);
-
   static uint32_t XWSAGetLastError();
   static void XWSASetLastError(uint32_t error);
 

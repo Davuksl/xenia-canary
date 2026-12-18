@@ -40,9 +40,9 @@ option(XENIA_ENABLE_GPU_TRACE "Enable GPU trace capture in Release" OFF)
 
 # UI backend options (disable to avoid shader compilation issues)
 option(XENIA_UI_VULKAN "Enable Vulkan UI backend (requires SPIR-V shader compilation)" OFF)
-option(XENIA_UI_D3D12 "Enable D3D12 UI backend (requires DXBC shader compilation)" OFF)
+option(XENIA_UI_D3D12 "Enable D3D12 UI backend (requires DXBC shader compilation)" ${WIN32})
 option(XENIA_GPU_VULKAN "Enable Vulkan GPU backend" OFF)
-option(XENIA_GPU_D3D12 "Enable D3D12 GPU backend" OFF)
+option(XENIA_GPU_D3D12 "Enable D3D12 GPU backend" ${WIN32})
 
 if(XENIA_ENABLE_GPU_TRACE)
   add_compile_definitions(XE_OPTION_GPU_TRACE=1)

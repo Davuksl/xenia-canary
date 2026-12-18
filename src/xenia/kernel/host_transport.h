@@ -32,7 +32,7 @@ class HostTransport final : public SocketTransport {
   HostTransport(uint64_t native_handle, bool datagram);
   ~HostTransport() override;
 
-  uint64_t native_handle() const { return native_handle_; }
+  uint64_t native_handle() const override { return native_handle_; }
 
   bool Open(int af, int type, int protocol) override;
   int Close() override;

@@ -103,7 +103,7 @@ DEFINE_bool(gpu_3d_to_2d_texture, true,
             "GPU");
 
 DEFINE_bool(
-    async_shader_compilation, true,
+    async_shader_compilation, false,
     "Compile shaders and create pipelines asynchronously in background "
     "threads. "
     "Eliminates shader compilation stutter but may cause brief rendering "

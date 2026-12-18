@@ -127,17 +127,18 @@ class SessionObjectJSON : public BaseObjectJSON {
   const std::string& XLast() const { return xlast_src_; }
   void XLast(const std::string& xlast_src) { xlast_src_ = xlast_src; }
 
-  // Relay support for P2P fallback (TURN-like)
-  const std::string& RelayIP() const { return relay_ip_; }
-  void RelayIP(const std::string& relay_ip) { relay_ip_ = relay_ip; }
+  // Steamworks peer identity used for P2P/SDR routing.
+  const std::string& SteamID() const { return steam_id_; }
+  void SteamID(const std::string& steam_id) { steam_id_ = steam_id; }
 
-  const xe::be<uint16_t>& RelayPort() const { return relay_port_; }
-  void RelayPort(const xe::be<uint16_t>& relay_port) { relay_port_ = relay_port; }
+  bool HasSteamID() const { return !steam_id_.empty(); }
 
-  const std::string& RelayToken() const { return relay_token_; }
-  void RelayToken(const std::string& relay_token) { relay_token_ = relay_token; }
-
-  bool HasRelay() const { return !relay_ip_.empty() && relay_port_ != 0; }
+  uint64_t SteamID_UInt() const {
+    if (steam_id_.empty()) {
+      return 0;
+    }
+    return string_util::from_string<uint64_t>(steam_id_);
+  }
 
  private:
   std::string sessionid_;
@@ -154,10 +155,8 @@ class SessionObjectJSON : public BaseObjectJSON {
   xe::be<uint16_t> port_;
   std::string xlast_src_;
 
-  // Relay fields
-  std::string relay_ip_;
-  xe::be<uint16_t> relay_port_;
-  std::string relay_token_;
+  // Steam fields
+  std::string steam_id_;
 
   // GetDetails
   xe::be<uint32_t> openPublicSlotsCount_;

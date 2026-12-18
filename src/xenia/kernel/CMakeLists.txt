@@ -24,6 +24,11 @@ target_link_libraries(xenia-kernel PUBLIC
   libcurl
 )
 
+if(WIN32)
+  target_link_libraries(xenia-kernel PUBLIC Steamworks)
+  target_compile_definitions(xenia-kernel PUBLIC XE_ENABLE_STEAMWORKS)
+endif()
+
 if(LINUX)
   target_link_libraries(xenia-kernel PRIVATE
     cacert

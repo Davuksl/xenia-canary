@@ -158,35 +158,6 @@ XLiveAPI* KernelState::GetXboxLiveAPI() const {
   return emulator()->GetXboxLiveAPI();
 }
 
-void KernelState::SetSessionRelayInfo(uint64_t session_id, const std::string& relay_ip,
-                                      uint16_t relay_port, const std::string& relay_token) {
-  std::lock_guard<std::mutex> lock(session_relay_info_mutex_);
-  session_relay_info_[session_id] = {relay_ip, relay_port, relay_token, {}};
-  // Set session_id in the XNKID
-  uint64_t session_id_be = xe::byte_swap(session_id);
-  std::memcpy(session_relay_info_[session_id].session_id.ab, &session_id_be, 8);
-  XELOGNET("Set relay info for session {:016x}: {}:{}", session_id, relay_ip, relay_port);
-}
-
-bool KernelState::GetSessionRelayInfo(uint64_t session_id, std::string* relay_ip,
-                                      uint16_t* relay_port, std::string* relay_token) const {
-  std::lock_guard<std::mutex> lock(session_relay_info_mutex_);
-  auto it = session_relay_info_.find(session_id);
-  if (it == session_relay_info_.end()) {
-    return false;
-  }
-  if (relay_ip) *relay_ip = it->second.relay_ip;
-  if (relay_port) *relay_port = it->second.relay_port;
-  if (relay_token) *relay_token = it->second.relay_token;
-  return true;
-}
-
-void KernelState::ClearSessionRelayInfo(uint64_t session_id) {
-  std::lock_guard<std::mutex> lock(session_relay_info_mutex_);
-  session_relay_info_.erase(session_id);
-  XELOGNET("Cleared relay info for session {:016x}", session_id);
-}
-
 bool KernelState::is_title_system_type(uint32_t title_id) {
   if (!title_id) {
     return true;

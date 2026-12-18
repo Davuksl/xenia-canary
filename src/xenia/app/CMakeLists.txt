@@ -8,6 +8,28 @@ endif()
 
 set_target_properties(xenia-app PROPERTIES OUTPUT_NAME "xenia_canary_netplay")
 
+if(WIN32)
+  # Steamworks runs in a dedicated process so Steam's per-game controller
+  # routing is not attached to the emulator process.
+  add_executable(xenia-steam-net-broker steam_net_broker.cc)
+  target_include_directories(xenia-steam-net-broker PRIVATE
+    ${PROJECT_SOURCE_DIR}/src
+  )
+  target_link_libraries(xenia-steam-net-broker PRIVATE Steamworks ws2_32)
+  xe_target_defaults(xenia-steam-net-broker)
+  set_target_properties(xenia-steam-net-broker PROPERTIES
+    OUTPUT_NAME "xenia-steam-net-broker"
+    RUNTIME_OUTPUT_DIRECTORY "$<TARGET_FILE_DIR:xenia-app>/steam_net"
+  )
+  add_dependencies(xenia-app xenia-steam-net-broker)
+  add_custom_command(TARGET xenia-app POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:xenia-app>/steam_net"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+      "$<TARGET_FILE:Steamworks>"
+      "$<TARGET_FILE_DIR:xenia-app>/steam_net/steam_api64.dll"
+  )
+endif()
+
 # Main source
 target_sources(xenia-app PRIVATE
   ${CMAKE_CURRENT_SOURCE_DIR}/xenia_main.cc
@@ -52,6 +74,7 @@ target_compile_definitions(xenia-app PRIVATE
 
 if(XENIA_GPU_D3D12)
   target_compile_definitions(xenia-app PRIVATE XENIA_GPU_D3D12)
+  target_link_libraries(xenia-app PRIVATE xenia-gpu-d3d12)
 endif()
 if(XENIA_GPU_VULKAN)
   target_compile_definitions(xenia-app PRIVATE XENIA_GPU_VULKAN)

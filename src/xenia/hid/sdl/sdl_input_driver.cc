@@ -98,6 +98,13 @@ X_STATUS SDLInputDriver::Setup() {
   // are hijacking the UI thread for that. If this function fails to be queued,
   // the "initialized" variables will be false - that's handled safely.
   window()->app_context().CallInUIThreadSynchronous([this]() {
+    // When Steam Input is active (for example because of steam_appid.txt), it
+    // hides the physical controller from XInput and exposes a Steam Virtual
+    // Gamepad instead. SDL ignores that virtual gamepad by default, so allow it
+    // even if the environment inherited a setting that disables it.
+    SDL_setenv_unsafe("SDL_GAMECONTROLLER_ALLOW_STEAM_VIRTUAL_GAMEPAD", "1",
+                      1);
+
     if (!xe::helper::sdl::SDLHelper::Prepare()) {
       return;
     }
@@ -300,12 +307,119 @@ X_RESULT SDLInputDriver::GetState(uint32_t user_index,
     return X_ERROR_DEVICE_NOT_CONNECTED;
   }
 
+  PollControllerState(*controller, user_index);
+
   if (controller->state_changed) {
     controller->state.packet_number++;
     controller->state_changed = false;
   }
   std::memcpy(out_state, &controller->state, sizeof(*out_state));
   return X_ERROR_SUCCESS;
+}
+
+void SDLInputDriver::PollControllerState(ControllerState& controller,
+                                         size_t user_index) {
+  if (!controller.sdl) {
+    return;
+  }
+
+  auto& gamepad = controller.state.gamepad;
+  const uint16_t old_buttons = gamepad.buttons;
+  const uint8_t old_left_trigger = gamepad.left_trigger;
+  const uint8_t old_right_trigger = gamepad.right_trigger;
+  const int16_t old_thumb_lx = gamepad.thumb_lx;
+  const int16_t old_thumb_ly = gamepad.thumb_ly;
+  const int16_t old_thumb_rx = gamepad.thumb_rx;
+  const int16_t old_thumb_ry = gamepad.thumb_ry;
+
+  gamepad.buttons = 0;
+  if (SDL_GetGamepadButton(controller.sdl, SDL_GAMEPAD_BUTTON_SOUTH)) {
+    gamepad.buttons |= X_INPUT_GAMEPAD_A;
+  }
+  if (SDL_GetGamepadButton(controller.sdl, SDL_GAMEPAD_BUTTON_EAST)) {
+    gamepad.buttons |= X_INPUT_GAMEPAD_B;
+  }
+  if (SDL_GetGamepadButton(controller.sdl, SDL_GAMEPAD_BUTTON_WEST)) {
+    gamepad.buttons |= X_INPUT_GAMEPAD_X;
+  }
+  if (SDL_GetGamepadButton(controller.sdl, SDL_GAMEPAD_BUTTON_NORTH)) {
+    gamepad.buttons |= X_INPUT_GAMEPAD_Y;
+  }
+  if (SDL_GetGamepadButton(controller.sdl, SDL_GAMEPAD_BUTTON_BACK)) {
+    gamepad.buttons |= X_INPUT_GAMEPAD_BACK;
+  }
+  if (cvars::guide_button &&
+      SDL_GetGamepadButton(controller.sdl, SDL_GAMEPAD_BUTTON_GUIDE)) {
+    gamepad.buttons |= X_INPUT_GAMEPAD_GUIDE;
+  }
+  if (SDL_GetGamepadButton(controller.sdl, SDL_GAMEPAD_BUTTON_START)) {
+    gamepad.buttons |= X_INPUT_GAMEPAD_START;
+  }
+  if (SDL_GetGamepadButton(controller.sdl, SDL_GAMEPAD_BUTTON_LEFT_STICK)) {
+    gamepad.buttons |= X_INPUT_GAMEPAD_LEFT_THUMB;
+  }
+  if (SDL_GetGamepadButton(controller.sdl, SDL_GAMEPAD_BUTTON_RIGHT_STICK)) {
+    gamepad.buttons |= X_INPUT_GAMEPAD_RIGHT_THUMB;
+  }
+  if (SDL_GetGamepadButton(controller.sdl,
+                           SDL_GAMEPAD_BUTTON_LEFT_SHOULDER)) {
+    gamepad.buttons |= X_INPUT_GAMEPAD_LEFT_SHOULDER;
+  }
+  if (SDL_GetGamepadButton(controller.sdl,
+                           SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER)) {
+    gamepad.buttons |= X_INPUT_GAMEPAD_RIGHT_SHOULDER;
+  }
+  if (SDL_GetGamepadButton(controller.sdl, SDL_GAMEPAD_BUTTON_DPAD_UP)) {
+    gamepad.buttons |= X_INPUT_GAMEPAD_DPAD_UP;
+  }
+  if (SDL_GetGamepadButton(controller.sdl, SDL_GAMEPAD_BUTTON_DPAD_DOWN)) {
+    gamepad.buttons |= X_INPUT_GAMEPAD_DPAD_DOWN;
+  }
+  if (SDL_GetGamepadButton(controller.sdl, SDL_GAMEPAD_BUTTON_DPAD_LEFT)) {
+    gamepad.buttons |= X_INPUT_GAMEPAD_DPAD_LEFT;
+  }
+  if (SDL_GetGamepadButton(controller.sdl, SDL_GAMEPAD_BUTTON_DPAD_RIGHT)) {
+    gamepad.buttons |= X_INPUT_GAMEPAD_DPAD_RIGHT;
+  }
+
+  gamepad.thumb_lx = SDL_GetGamepadAxis(controller.sdl, SDL_GAMEPAD_AXIS_LEFTX);
+  gamepad.thumb_ly =
+      ~SDL_GetGamepadAxis(controller.sdl, SDL_GAMEPAD_AXIS_LEFTY);
+
+  const int16_t left_trigger =
+      SDL_GetGamepadAxis(controller.sdl, SDL_GAMEPAD_AXIS_LEFT_TRIGGER);
+  if (WhammyOnStick(user_index)) {
+    gamepad.thumb_rx =
+        static_cast<int16_t>(int32_t(left_trigger) * 2 - 32768);
+    controller.whammy_seen = true;
+  } else {
+    gamepad.left_trigger = static_cast<uint8_t>(left_trigger >> 7);
+  }
+
+  const int16_t right_trigger =
+      SDL_GetGamepadAxis(controller.sdl, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER);
+  gamepad.right_trigger = static_cast<uint8_t>(right_trigger >> 7);
+
+  const int16_t right_x =
+      SDL_GetGamepadAxis(controller.sdl, SDL_GAMEPAD_AXIS_RIGHTX);
+  if (WhammyOnStick(user_index)) {
+    // The trigger drives this axis; the right stick is the tilt sensor.
+  } else {
+    gamepad.thumb_rx = right_x;
+    if (controller.guitar) {
+      controller.whammy_seen = true;
+    }
+  }
+  gamepad.thumb_ry =
+      ~SDL_GetGamepadAxis(controller.sdl, SDL_GAMEPAD_AXIS_RIGHTY);
+
+  if (old_buttons != gamepad.buttons ||
+      old_left_trigger != gamepad.left_trigger ||
+      old_right_trigger != gamepad.right_trigger ||
+      old_thumb_lx != gamepad.thumb_lx || old_thumb_ly != gamepad.thumb_ly ||
+      old_thumb_rx != gamepad.thumb_rx || old_thumb_ry != gamepad.thumb_ry) {
+    controller.state_changed = true;
+  }
 }
 
 X_RESULT SDLInputDriver::SetState(uint32_t user_index,
@@ -399,6 +513,8 @@ X_RESULT SDLInputDriver::GetKeystroke(uint32_t users, uint32_t flags,
         return X_ERROR_DEVICE_NOT_CONNECTED;
       }
     }
+
+    PollControllerState(*controller, user_index);
 
     // If input is not active (e.g. due to a dialog overlay), force buttons to
     // "unpressed". The algorithm will automatically send UP events when

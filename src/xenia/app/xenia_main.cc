@@ -102,7 +102,11 @@ DEFINE_string(apu, "any", "Audio system. Use: " APU_OPTIONS, "APU");
 // The ALSA audio system was removed: configs still set to it go back to the
 // default. Other values are kept.
 UPDATE_from_string(apu, 2026, 11, 12, 12, "alsa");
+#if XE_PLATFORM_WIN32 && defined(XENIA_GPU_D3D12)
+DEFINE_string(gpu, "d3d12", "Graphics system. Use: " GPU_OPTIONS, "GPU");
+#else
 DEFINE_string(gpu, "any", "Graphics system. Use: " GPU_OPTIONS, "GPU");
+#endif
 DEFINE_string(hid, "any", "Input system. Use: " HID_OPTIONS, "HID");
 
 DEFINE_path(
