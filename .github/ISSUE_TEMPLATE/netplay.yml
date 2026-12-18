@@ -11,7 +11,7 @@ body:
     id: version
     attributes:
       label: Xenia release or commit on both PCs
-      placeholder: v2026.12.18-lobby-fix
+      placeholder: v1.0.0
     validations:
       required: true
   - type: input

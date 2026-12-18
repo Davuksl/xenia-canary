@@ -10,7 +10,7 @@
 
 # Play Xbox 360 games with a friend
 
-[Download for Windows x64](https://github.com/Davuksl/xenia-canary/releases/download/v2026.12.18-lobby-fix/Xenia-Canary-Netplay-Windows-x64-Lobby-Fix.zip) · [Release notes](https://github.com/Davuksl/xenia-canary/releases/latest) · [Public lobbies](https://xenia-webservices-6cww.onrender.com/) · [Русский](../README.md)
+[Download for Windows x64](https://github.com/Davuksl/xenia-canary/releases/download/v1.0.0/Xenia-Canary-Netplay-v1.0.0-Windows-x64.zip) · [Release notes](https://github.com/Davuksl/xenia-canary/releases/latest) · [Public lobbies](https://xenia-webservices-6cww.onrender.com/) · [Project overview](../README.md)
 
 Xenia Web Services lists sessions. Steam P2P carries game traffic when Steam is available and the server supplies peer IDs. Direct UDP may be used as a fallback. Join through the game's multiplayer menu.
 
@@ -33,7 +33,7 @@ Xenia Web Services lists sessions. Steam P2P carries game traffic when Steam is 
 | Symptom | Check |
 | --- | --- |
 | Steam unavailable | Restart Steam before Xenia. Check for both `xenia-steam-net-broker.exe` and `steam_api64.dll` in `steam_net`. |
-| Lobby disappears | Update both PCs to Steam Lobby Fix and create a fresh lobby. |
+| Lobby disappears | Check that both PCs run the same release, then have the host create a new lobby. |
 | No matching lobby | Check the game update, mode, slots and API address. Check the public lobby list if applicable. |
 | Joining stalls | Check Steam status on both PCs. Self-hosters should update [Xenia Web Services](https://github.com/Davuksl/Xenia-WebServices) for Steam ID support. |
 

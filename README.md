@@ -9,50 +9,43 @@
 </p>
 
 <p align="center">
-  <strong><a href="https://github.com/Davuksl/xenia-canary/releases/download/v2026.12.18-lobby-fix/Xenia-Canary-Netplay-Windows-x64-Lobby-Fix.zip">Скачать для Windows x64</a></strong> ·
-  <a href="https://github.com/Davuksl/xenia-canary/releases/latest">Что нового</a> ·
-  <a href="https://xenia-webservices-6cww.onrender.com/">Лобби онлайн</a> ·
-  <a href="docs/netplay-en.md">English guide</a>
+  <strong><a href="https://github.com/Davuksl/xenia-canary/releases/download/v1.0.0/Xenia-Canary-Netplay-v1.0.0-Windows-x64.zip">Download for Windows x64</a></strong> ·
+  <a href="docs/netplay-en.md">Multiplayer guide</a> ·
+  <a href="https://xenia-webservices-6cww.onrender.com/">Public lobbies</a> ·
+  <a href="https://github.com/Davuksl/xenia-canary/releases/latest">Release notes</a>
 </p>
 
-# Как играть с другом через Steam
+# Xenia Canary Netplay
 
-**Xenia Canary Netplay** — версия эмулятора Xbox 360 для сетевой игры через Steam. Для игры вдвоём нужны два компьютера, два аккаунта Steam и совместимые копии игры.
+Play supported Xbox 360 games with friends on Windows. This fork uses [Xenia Web Services](https://github.com/Davuksl/Xenia-WebServices) to find lobbies and Steam P2P to exchange game traffic. Steam runs in a separate helper process so Xenia can handle controller input directly.
 
-> [!IMPORTANT]
-> Если вы скачивали первую сборку DX12, обновите оба компьютера до **Steam Lobby Fix**. Старая версия могла отправить серверу сообщение о выходе, пока хост оставался в игре.
+## Play with a friend
 
-Xenia Web Services помогает найти лобби. Xenia использует Steam P2P для игровых пакетов, когда доступен Steam и сервер вернул идентификаторы участников. Если маршрут Steam недоступен, возможен переход на обычный UDP.
+1. **Install on both PCs.** [Download the Windows ZIP](https://github.com/Davuksl/xenia-canary/releases/download/v1.0.0/Xenia-Canary-Netplay-v1.0.0-Windows-x64.zip) and extract the entire folder. Keep `steam_net` next to `xenia_canary_netplay.exe`.
+2. **Sign in.** Use separate Steam accounts and separate Xbox Live-enabled Xenia profiles. Start Steam before launching Xenia. Both players need the same game and title update.
+3. **Choose a server.** In **Netplay → Settings**, select **Xbox Live** and the same API address on both PCs. The public server is `https://xenia-webservices-6cww.onrender.com/`.
+4. **Open the game.** Check **Netplay → Status** for API connectivity and **Steam: Connected**. The host creates a searchable lobby with an open slot. The guest selects the same mode and joins from the in-game session list.
 
-## 01 · Подготовка на обоих компьютерах
+[Multiplayer setup and troubleshooting](docs/netplay-en.md) · [Report a network issue](https://github.com/Davuksl/xenia-canary/issues/new?template=netplay.yml)
 
-1. Скачайте одинаковый ZIP из **Assets** и распакуйте целиком в папку с правом записи. Рядом с `xenia_canary_netplay.exe` оставьте папку `steam_net` с файлами `xenia-steam-net-broker.exe` и `steam_api64.dll`.
-2. Войдите в разные аккаунты Steam. Оставьте Steam открытым и запустите `xenia_canary_netplay.exe` напрямую. Сетевой помощник запускается автоматически с App ID 480.
-3. Каждый игрок использует свой профиль Xenia с доступом к Xbox Live. Запустите одинаковую версию игры с одинаковым обновлением.
-4. В **Netplay → Settings** выберите **Xbox Live** и один и тот же адрес API. Для публичного сервера используйте `https://xenia-webservices-6cww.onrender.com/`.
-5. После запуска игры откройте **Netplay → Status**. Проверьте подключение к API и строку **Steam: Connected**. До обмена пакетами счётчик может показывать 0 peers.
+## Graphics
 
-## 02 · Создание и поиск лобби
+New installations use Direct3D 12 with synchronous shader compilation, AMD FidelityFX Super Resolution 1.0 and dithering. Launch with `--gpu=vulkan` to try Vulkan.
 
-**Хост** открывает сетевой режим игры, создаёт доступное для поиска лобби со свободным местом и остаётся в нём. Для первого теста отключите режим «только для друзей».
+Existing configurations take priority. To use the default renderer, update these entries in the existing `[GPU]` section of `xenia-canary-netplay.config.toml`.
 
-**Друг** открывает тот же режим, обновляет список сетевых игр и выбирает лобби хоста. Например, в Minecraft для мини-игр оба игрока должны выбрать одну и ту же мини-игру. Названия пунктов и поддержка поиска зависят от игры. Приглашение через оверлей Steam не требуется.
+```toml
+[GPU]
+gpu = "d3d12"
+async_shader_compilation = false
+```
 
-## 03 · Если не получается
+## Project resources
 
-- **Steam: Unavailable** — закройте Xenia, проверьте вход в Steam и файлы в `steam_net`, затем запустите Xenia снова.
-- **Лобби пропадает через несколько минут** — обновите Xenia у обоих игроков, особенно у хоста. Перезапустите эмулятор и создайте лобби заново.
-- **Лобби не видно** — сверьте сервер, режим, обновление игры и доступность мест. Для публичного сервера проверьте список открытых лобби на [странице сервера](https://xenia-webservices-6cww.onrender.com/).
-- **Лобби видно, но подключение зависает** — проверьте статус Steam у обоих игроков. Подключение к API само по себе не подтверждает обмен игровыми пакетами. На собственном сервере нужна версия с поддержкой `steamId`.
-
-## Настройки и разработка
-
-| Раздел | Где найти |
+| Resource | Purpose |
 | --- | --- |
-| Графика | В новой установке включены Direct3D 12, FSR 1.0 и дизеринг. Для Vulkan запустите Xenia с `--gpu=vulkan`. |
-| Существующий конфиг | В разделе `[GPU]` файла `xenia-canary-netplay.config.toml` задайте `gpu = "d3d12"` и `async_shader_compilation = false`. |
-| Сетевые ошибки | [Создать отчёт](https://github.com/Davuksl/xenia-canary/issues/new?template=netplay.yml). Уберите из логов IP, Steam ID, XUID и личные пути. |
-| Свой сервер | [Xenia Web Services](https://github.com/Davuksl/Xenia-WebServices) |
-| Исходный код | [Сборка](docs/building.md) · [Стиль кода](docs/style_guide.md) · [Участие](.github/CONTRIBUTING.md) |
+| [Xenia Web Services](https://github.com/Davuksl/Xenia-WebServices) | Host your own matchmaking server. |
+| [Build instructions](docs/building.md) | Compile Xenia from source. |
+| [Contributing](.github/CONTRIBUTING.md) · [Code style](docs/style_guide.md) | Prepare a contribution. |
 
-На основе [Xenia Canary](https://github.com/xenia-canary/xenia-canary) и [Xenia Canary Netplay от AdrianCassar](https://github.com/AdrianCassar/xenia-canary). [Лицензия](LICENSE).
+Based on [Xenia Canary](https://github.com/xenia-canary/xenia-canary) and [AdrianCassar's Netplay fork](https://github.com/AdrianCassar/xenia-canary). [License](LICENSE)
