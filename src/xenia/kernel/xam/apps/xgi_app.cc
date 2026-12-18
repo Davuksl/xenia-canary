@@ -425,6 +425,8 @@ X_HRESULT XgiApp::HandleMessage(uint32_t message, uint32_t buffer_ptr,
         return X_E_INVALIDARG;
       }
 
+      // Joining and changing slots invalidate XNet metadata, but the live
+      // socket still needs its Steam route for subsequent game packets.
       const auto result = session->CreateSession(
           data->user_index, data->num_slots_public, data->num_slots_private,
           data->flags, data->session_info_ptr, data->nonce_ptr);
@@ -433,7 +435,8 @@ X_HRESULT XgiApp::HandleMessage(uint32_t message, uint32_t buffer_ptr,
         session->ReleaseHandle();
       }
 
-      kernel_state()->GetXboxLiveAPI()->clearXnaddrCache();
+      kernel_state()->GetXboxLiveAPI()->clearXnaddrCache(
+          /*preserve_steam_routes=*/true);
       return result;
     }
     case 0x000B0011: {
@@ -467,7 +470,8 @@ X_HRESULT XgiApp::HandleMessage(uint32_t message, uint32_t buffer_ptr,
       }
 
       const auto result = session->JoinSession(data);
-      kernel_state()->GetXboxLiveAPI()->clearXnaddrCache();
+      kernel_state()->GetXboxLiveAPI()->clearXnaddrCache(
+          /*preserve_steam_routes=*/true);
       return result;
     }
     case 0x000B0013: {
@@ -483,7 +487,8 @@ X_HRESULT XgiApp::HandleMessage(uint32_t message, uint32_t buffer_ptr,
       }
 
       const auto result = session->LeaveSession(data);
-      kernel_state()->GetXboxLiveAPI()->clearXnaddrCache();
+      kernel_state()->GetXboxLiveAPI()->clearXnaddrCache(
+          /*preserve_steam_routes=*/true);
 
       return result;
     }

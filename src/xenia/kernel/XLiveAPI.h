@@ -116,7 +116,7 @@ class XLiveAPI {
 
   int8_t GetVersionStatus() const;
 
-  void clearXnaddrCache();
+  void clearXnaddrCache(bool preserve_steam_routes = false);
 
   void StartWhoamiAsync();
 

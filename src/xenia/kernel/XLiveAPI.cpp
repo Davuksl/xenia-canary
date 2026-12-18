@@ -491,11 +491,13 @@ void XLiveAPI::CacheSteamIDForIP(uint32_t ip, uint64_t steam_id) {
   steamIdCache[ip] = steam_id;
 }
 
-void XLiveAPI::clearXnaddrCache() {
+void XLiveAPI::clearXnaddrCache(bool preserve_steam_routes) {
   std::lock_guard lock(xnaddrCacheMutex);
   sessionIdCache.clear();
   macAddressCache.clear();
-  steamIdCache.clear();
+  if (!preserve_steam_routes) {
+    steamIdCache.clear();
+  }
 }
 
 // Request data from the server
@@ -613,7 +615,7 @@ std::unique_ptr<HTTPResponseObjectJSON> XLiveAPI::Post(std::string endpoint,
     headers = curl_slist_append(headers, "Accept: application/json");
     headers = curl_slist_append(headers, "charset: utf-8");
 
-    if (endpoint.ends_with("/sessions")) {
+    if (endpoint.ends_with("/sessions") || endpoint.ends_with("/migrate")) {
       headers = curl_slist_append(headers, "X-Xenia-Heartbeat: 15");
       headers = curl_slist_append(headers, LobbyOwnerHeader(endpoint).c_str());
     }
@@ -1400,7 +1402,7 @@ std::unique_ptr<SessionObjectJSON> XLiveAPI::XSessionMigration(
   if (response->StatusCode() != HTTP_STATUS_CODE::HTTP_CREATED) {
     XELOGE("XSessionMigration error message: {}", response->Message());
 
-    assert_always();
+    // A live host may legitimately reject a guest migration.
 
     if (response->StatusCode() == HTTP_STATUS_CODE::HTTP_NOT_FOUND) {
       XELOGE("Cannot migrate session {:016X} not found.", sessionId);
