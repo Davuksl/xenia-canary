@@ -275,7 +275,9 @@ int RunBroker(uint64_t token, uint16_t client_port, HANDLE parent) {
               // NoNagle queues it during negotiation and flushes once ready.
               const EResult result = messages->SendMessageToUser(
                   identity, payload.data(), static_cast<uint32>(payload.size()),
-                  k_nSteamNetworkingSend_UnreliableNoNagle |
+                  ((!request.dst_port && !request.src_port)
+                       ? k_nSteamNetworkingSend_ReliableNoNagle
+                       : k_nSteamNetworkingSend_UnreliableNoNagle) |
                       k_nSteamNetworkingSend_AutoRestartBrokenSession,
                   xe::kernel::steam_net_broker::kSteamChannel);
               if (result == k_EResultOK) {

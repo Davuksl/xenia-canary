@@ -40,6 +40,9 @@
 #include "xenia/base/logging.h"
 #include "xenia/kernel/XLiveAPI.h"
 #include "xenia/kernel/kernel_state.h"
+#include "xenia/kernel/xam/xam_state.h"
+#include "xenia/kernel/xam/user_profile.h"
+#include "xenia/kernel/xsession.h"
 #include "xenia/kernel/steam_transport.h"
 #include "xenia/kernel/util/shim_utils.h"
 
@@ -52,6 +55,16 @@ constexpr int kSteamChannel = 0;
 constexpr uint32_t kSteamPacketMagic = 0x31534E58;  // "XNS1"
 constexpr size_t kSteamPacketHeaderSize = 12;
 constexpr size_t kMaxQueuedDatagramsPerPort = 512;
+
+// Port zero is reserved for Steam control messages, never delivered to XNet.
+struct JoinProbe {
+  uint64_t session;
+  uint64_t nonce;
+  uint32_t magic;
+  uint32_t reply;
+};
+constexpr uint32_t kJoinProbeMagic = 0x31504A58;
+static_assert(sizeof(JoinProbe) == 24);
 
 struct SteamPacketHeader {
   uint32_t magic;
@@ -97,6 +110,9 @@ struct SteamNet::Impl {
   uint64_t broker_token = 0;
   std::mutex send_mutex;
   std::atomic<uint64_t> ready_peer{0};
+  std::atomic<uint64_t> warming_host{0};
+  std::atomic<uint64_t> acknowledged{0};
+  std::atomic<bool> lookup_pending{false};
   bool SendBrokerPacket(const void* data, size_t length);
 #endif
 };
@@ -142,6 +158,65 @@ void SteamNet::Impl::HandleMessage(uint64_t sender, const uint8_t* data,
   if (header.magic != kSteamPacketMagic) {
     return;
   }
+
+#if defined(XE_PLATFORM_WIN32)
+  if (!header.dst_port && !header.src_port) {
+    if (!sender || len != sizeof(header) + sizeof(JoinProbe)) return;
+    JoinProbe probe{};
+    std::memcpy(&probe, data + sizeof(header), sizeof(probe));
+    if (probe.magic != kJoinProbeMagic || !probe.session || !probe.nonce) return;
+    if (probe.reply == 1 && sender == warming_host.load()) {
+      acknowledged.store(probe.nonce);
+      return;
+    }
+    if (probe.reply || !header.src_ip || !kernel_state() ||
+        kernel_state()->title_id() != 0x584111F7 || lookup_pending.exchange(true)) {
+      return;
+    }
+    // Never block the Steam pump on web services. Verify all routing data
+    // against the server before acknowledging the joining Steam account.
+    kernel_state()->Dispatch([this, sender, probe, ip = header.src_ip]() mutable {
+      bool hosted = false;
+      for (uint32_t slot = 0; slot < 4 && !hosted; ++slot) {
+        auto* profile = kernel_state()->xam_state()->GetUserProfile(slot);
+        if (!profile) continue;
+        for (const auto& session : profile->GetOwnedSessions()) {
+          if (session->IsHost() && session->IsCreated() &&
+              session->GetSessionID() == probe.session) {
+            hosted = true;
+            break;
+          }
+        }
+      }
+      if (!hosted) {
+        lookup_pending.store(false);
+        return;
+      }
+      auto* api = kernel_state()->GetXboxLiveAPI();
+      in_addr address{};
+      address.s_addr = ip;
+      auto player = api->FindPlayer(ip_to_string(address));
+      lookup_pending.store(false);
+      if (!player || !player->HasSteamID() || player->SteamID_UInt() != sender ||
+          !player->MacAddress() || player->SessionID().get() != probe.session ||
+          player->HostAddress() != ip_to_string(address)) {
+        XELOGW("SteamNet: guest lookup did not match join probe");
+        return;
+      }
+      {
+        std::lock_guard lock(XLiveAPI::xnaddrCacheMutex);
+        XLiveAPI::sessionIdCache[ip] = probe.session;
+        XLiveAPI::macAddressCache[ip] = player->MacAddress();
+        XLiveAPI::steamIdCache[ip] = sender;
+      }
+      probe.reply = 1;
+      SteamNet::Get().SendToPeer(sender, 0, 0,
+          reinterpret_cast<const uint8_t*>(&probe), sizeof(probe));
+      XELOGI("SteamNet: guest address ready before gameplay");
+    });
+    return;
+  }
+#endif
 
   uint32_t src_ip = XLiveAPI::GetIPForSteamID(sender);
   if (!src_ip) {
@@ -645,6 +720,25 @@ bool SteamNet::PreparePeer(uint64_t steam_id) {
   return false;
 #else
   return true;
+#endif
+}
+
+void SteamNet::WarmHost(uint64_t steam_id, uint64_t session_id) {
+#if defined(XE_PLATFORM_WIN32)
+  if (!IsInitialized() || !steam_id || steam_id == GetLocalSteamID()) return;
+  const JoinProbe probe{session_id, GetTickCount64(), kJoinProbeMagic, 0};
+  impl_->acknowledged.store(0);
+  impl_->warming_host.store(steam_id);
+  if (SendToPeer(steam_id, 0, 0, reinterpret_cast<const uint8_t*>(&probe),
+                 sizeof(probe))) {
+    for (int i = 0; i < 80 && IsInitialized(); ++i) {
+      if (impl_->acknowledged.load() == probe.nonce) break;
+      std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    }
+  }
+  impl_->warming_host.store(0);
+  XELOGI("SteamNet: guest lookup acknowledged={} elapsed={}ms",
+         impl_->acknowledged.load() == probe.nonce, GetTickCount64() - probe.nonce);
 #endif
 }
 
