@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/netplay.svg" width="100%" alt="Xenia Canary Netplay · Xbox 360 · Steam P2P">
+  <img src="assets/netplay.svg" width="100%" alt="Xenia Canary Netplay Â· Xbox 360 Â· Steam P2P">
 </p>
 
 <p align="center">
@@ -9,9 +9,9 @@
 </p>
 
 <p align="center">
-  <strong><a href="https://github.com/Davuksl/xenia-canary/releases/download/v1.0.0/Xenia-Canary-Netplay-v1.0.0-Windows-x64.zip">Download for Windows x64</a></strong> ·
-  <a href="docs/netplay-en.md">Multiplayer guide</a> ·
-  <a href="https://xenia-webservices-6cww.onrender.com/">Public lobbies</a> ·
+  <strong><a href="https://github.com/Davuksl/xenia-canary/releases/download/v1.0.0/Xenia-Canary-Netplay-v1.0.0-Windows-x64.zip">Download for Windows x64</a></strong> Â·
+  <a href="docs/netplay-en.md">Multiplayer guide</a> Â·
+  <a href="https://xenia-webservices-6cww.onrender.com/">Public lobbies</a> Â·
   <a href="https://github.com/Davuksl/xenia-canary/releases/latest">Release notes</a>
 </p>
 
@@ -23,15 +23,15 @@ Play supported Xbox 360 games with friends on Windows. This fork uses [Xenia Web
 
 1. **Install on both PCs.** [Download the Windows ZIP](https://github.com/Davuksl/xenia-canary/releases/download/v1.0.0/Xenia-Canary-Netplay-v1.0.0-Windows-x64.zip) and extract the entire folder. Keep `steam_net` next to `xenia_canary_netplay.exe`.
 2. **Sign in.** Use separate Steam accounts and separate Xbox Live-enabled Xenia profiles. Start Steam before launching Xenia. Both players need the same game and title update.
-3. **Choose a server.** In **Netplay → Settings**, select **Xbox Live** and the same API address on both PCs. The public server is `https://xenia-webservices-6cww.onrender.com/`.
-4. **Open the game.** Check **Netplay → Status** for API connectivity and **Steam: Connected**. The host creates a searchable lobby with an open slot. The guest selects the same mode and joins from the in-game session list.
+3. **Choose a server.** In **Netplay â†’ Settings**, select **Xbox Live** and the same API address on both PCs. The public server is `https://xenia-webservices-6cww.onrender.com/`.
+4. **Open the game.** Check **Netplay â†’ Status** for API connectivity and **Steam: Connected**. The host creates a searchable lobby with an open slot. The guest selects the same mode and joins from the in-game session list.
 
-[Multiplayer setup and troubleshooting](docs/netplay-en.md) · [Report a network issue](https://github.com/Davuksl/xenia-canary/issues/new?template=netplay.yml)
+[Multiplayer setup and troubleshooting](docs/netplay-en.md) Â· [Report a network issue](https://github.com/Davuksl/xenia-canary/issues/new?template=netplay.yml)
 
 <p align="center">
-  <img src="assets/minecraft-steam-netplay.png" width="100%" alt="Three Minecraft players standing together in a desert next to a savanna">
+  <img src="assets/minecraft-steam-netplay.png" width="100%" alt="Me and my friends play together">
   <br>
-  <em>Minecraft: Xbox 360 Edition � Three friends playing together over Steam P2P</em>
+  <em>Minecraft: Xbox 360 Edition · Me and my friends play together over Steam P2P</em>
 </p>
 
 ## Graphics
@@ -52,6 +52,6 @@ async_shader_compilation = false
 | --- | --- |
 | [Xenia Web Services](https://github.com/Davuksl/Xenia-WebServices) | Host your own matchmaking server. |
 | [Build instructions](docs/building.md) | Compile Xenia from source. |
-| [Contributing](.github/CONTRIBUTING.md) · [Code style](docs/style_guide.md) | Prepare a contribution. |
+| [Contributing](.github/CONTRIBUTING.md) Â· [Code style](docs/style_guide.md) | Prepare a contribution. |
 
 Based on [Xenia Canary](https://github.com/xenia-canary/xenia-canary) and [AdrianCassar's Netplay fork](https://github.com/AdrianCassar/xenia-canary). [License](LICENSE)
