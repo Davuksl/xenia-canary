@@ -24,6 +24,7 @@ enum class Type : uint8_t {
   Send = 3,
   Incoming = 4,
   Stop = 5,
+  Traffic = 6,
 };
 
 #pragma pack(push, 1)
@@ -39,6 +40,16 @@ struct Status {
   uint64_t local_steam_id;
   uint32_t peer_count;
   uint32_t initialized;
+};
+
+// Optional diagnostic packet. Keep the startup Status layout compatible.
+struct Traffic {
+  Header header;
+  uint32_t queued;
+  uint32_t received;
+  uint32_t failed;
+  int32_t last_result;
+  int32_t last_disconnect;
 };
 
 struct Send {

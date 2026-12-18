@@ -35,6 +35,7 @@ constexpr size_t kMaxDatagramSize = 65507;
 
 class SessionCallbacks {
  public:
+  xe::kernel::steam_net_broker::Traffic traffic{};
   STEAM_CALLBACK(SessionCallbacks, OnSessionRequest,
                  SteamNetworkingMessagesSessionRequest_t);
   STEAM_CALLBACK(SessionCallbacks, OnSessionFailed,
@@ -43,7 +44,6 @@ class SessionCallbacks {
 
 void SessionCallbacks::OnSessionRequest(
     SteamNetworkingMessagesSessionRequest_t* event) {
-  (void)event;
   if (ISteamNetworkingMessages* messages = SteamNetworkingMessages()) {
     messages->AcceptSessionWithUser(event->m_identityRemote);
   }
@@ -51,7 +51,8 @@ void SessionCallbacks::OnSessionRequest(
 
 void SessionCallbacks::OnSessionFailed(
     SteamNetworkingMessagesSessionFailed_t* event) {
-  (void)event;
+  traffic.last_disconnect = event->m_info.m_eEndReason;
+  ++traffic.failed;
 }
 
 Header MakeHeader(uint64_t token, Type type) {
@@ -102,6 +103,7 @@ int RunBroker(uint64_t token, uint16_t client_port, HANDLE parent) {
 
   const uint64_t local_steam_id = user->GetSteamID().ConvertToUint64();
   SessionCallbacks callbacks;
+  callbacks.traffic.header = MakeHeader(token, Type::Traffic);
   if (ISteamNetworkingUtils* utils = SteamNetworkingUtils()) {
     utils->InitRelayNetworkAccess();
   }
@@ -113,6 +115,10 @@ int RunBroker(uint64_t token, uint16_t client_port, HANDLE parent) {
     return 5;
   }
 
+  // Absorb bursts while Steam is negotiating a route or running callbacks.
+  const int receive_buffer = 1024 * 1024;
+  setsockopt(socket, SOL_SOCKET, SO_RCVBUF,
+             reinterpret_cast<const char*>(&receive_buffer), sizeof(receive_buffer));
   sockaddr_in local = {};
   local.sin_family = AF_INET;
   local.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
@@ -156,7 +162,29 @@ int RunBroker(uint64_t token, uint16_t client_port, HANDLE parent) {
           client = sender;
           client_connected = true;
           if (header.type == Type::Hello) {
-            SendStatus(socket, client, token, local_steam_id, peers.size());
+            size_t connected = 0;
+            for (auto it = peers.begin(); it != peers.end();) {
+              SteamNetworkingIdentity identity;
+              identity.Clear();
+              identity.SetSteamID64(*it);
+              const auto state = messages->GetSessionConnectionInfo(
+                  identity, nullptr, nullptr);
+              if (state == k_ESteamNetworkingConnectionState_None ||
+                  state == k_ESteamNetworkingConnectionState_ClosedByPeer ||
+                  state == k_ESteamNetworkingConnectionState_ProblemDetectedLocally) {
+                it = peers.erase(it);
+                continue;
+              }
+              connected += state == k_ESteamNetworkingConnectionState_Connected;
+              ++it;
+            }
+            SendStatus(socket, client, token, local_steam_id, connected);
+            const auto& traffic = callbacks.traffic;
+            if (traffic.queued || traffic.received || traffic.failed) {
+              sendto(socket, reinterpret_cast<const char*>(&traffic),
+                     sizeof(traffic), 0,
+                     reinterpret_cast<const sockaddr*>(&client), sizeof(client));
+            }
           } else if (header.type == Type::Stop) {
             running = false;
           } else if (header.type == Type::Send &&
@@ -188,13 +216,19 @@ int RunBroker(uint64_t token, uint16_t client_port, HANDLE parent) {
               SteamNetworkingIdentity identity;
               identity.Clear();
               identity.SetSteamID64(request.peer_steam_id);
+              // NoDelay drops the game's handshake during Steam route setup.
+              // NoNagle queues it during negotiation and flushes once ready.
               const EResult result = messages->SendMessageToUser(
                   identity, payload.data(), static_cast<uint32>(payload.size()),
-                  k_nSteamNetworkingSend_UnreliableNoDelay |
+                  k_nSteamNetworkingSend_UnreliableNoNagle |
                       k_nSteamNetworkingSend_AutoRestartBrokenSession,
                   xe::kernel::steam_net_broker::kSteamChannel);
               if (result == k_EResultOK) {
                 peers.insert(request.peer_steam_id);
+                ++callbacks.traffic.queued;
+              } else {
+                ++callbacks.traffic.failed;
+                callbacks.traffic.last_result = static_cast<int32_t>(result);
               }
             }
           }
@@ -213,6 +247,7 @@ int RunBroker(uint64_t token, uint16_t client_port, HANDLE parent) {
       }
       const uint64_t peer_id = message->m_identityPeer.GetSteamID64();
       if (peer_id) {
+        ++callbacks.traffic.received;
         peers.insert(peer_id);
         messages->AcceptSessionWithUser(message->m_identityPeer);
       }

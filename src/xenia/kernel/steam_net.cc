@@ -81,6 +81,9 @@ struct SteamNet::Impl {
   std::atomic<bool> stop{false};
   uint64_t local_steam_id = 0;
   std::atomic<size_t> peer_count{0};
+  uint32_t unbound_drops = 0;
+  uint32_t queue_drops = 0;
+  uint32_t consumed = 0;
   std::set<uint64_t> peers;
   std::unordered_map<uint16_t, std::deque<SteamDatagram>> inboxes;
   std::unordered_map<uint16_t, std::vector<SteamTransport*>> listeners;
@@ -158,11 +161,15 @@ void SteamNet::Impl::Deliver(uint16_t dst_port, SteamDatagram&& datagram) {
 
   auto inbox_it = inboxes.find(dst_port);
   if (inbox_it == inboxes.end()) {
+    if (++unbound_drops == 1) {
+      XELOGW("SteamNet: no listener on guest port {}", dst_port);
+    }
     return;
   }
 
   auto& queue = inbox_it->second;
   if (queue.size() >= kMaxQueuedDatagramsPerPort) {
+    ++queue_drops;
     queue.pop_front();
   }
   queue.push_back(std::move(datagram));
@@ -179,6 +186,9 @@ void SteamNet::Impl::Deliver(uint16_t dst_port, SteamDatagram&& datagram) {
 
 void SteamNet::Impl::PumpLoop() {
 #if defined(XE_PLATFORM_WIN32)
+  auto last_hello = std::chrono::steady_clock::now();
+  auto last_report = last_hello - std::chrono::seconds(5);
+  steam_net_broker::Traffic previous{};
   while (!stop.load(std::memory_order_relaxed)) {
     fd_set read_set;
     FD_ZERO(&read_set);
@@ -186,7 +196,7 @@ void SteamNet::Impl::PumpLoop() {
     timeval timeout = {};
     timeout.tv_usec = 10000;
     const int selected = select(0, &read_set, nullptr, nullptr, &timeout);
-    static auto last_hello = std::chrono::steady_clock::now();
+
     if (std::chrono::steady_clock::now() - last_hello >=
         std::chrono::seconds(1)) {
       steam_net_broker::Header hello = {};
@@ -220,6 +230,23 @@ void SteamNet::Impl::PumpLoop() {
         local_steam_id = status.local_steam_id;
         peer_count.store(status.peer_count);
       }
+    } else if (header.type == steam_net_broker::Type::Traffic &&
+               received == sizeof(steam_net_broker::Traffic)) {
+      steam_net_broker::Traffic stats{};
+      std::memcpy(&stats, buffer.data(), sizeof(stats));
+      const auto now = std::chrono::steady_clock::now();
+      if (stats.failed != previous.failed ||
+          ((stats.queued != previous.queued || stats.received != previous.received) &&
+           now - last_report >= std::chrono::seconds(5))) {
+        std::lock_guard<std::mutex> lock(data_mutex);
+        XELOGI("SteamNet: connected={} queued={} received={} consumed={} "
+               "unbound={} overflow={} failures={} result={} disconnect={}",
+               peer_count.load(), stats.queued, stats.received, consumed,
+               unbound_drops, queue_drops, stats.failed, stats.last_result,
+               stats.last_disconnect);
+        previous = stats;
+        last_report = now;
+      }
     } else if (header.type == steam_net_broker::Type::Incoming &&
                received >= static_cast<int>(sizeof(steam_net_broker::Incoming))) {
       steam_net_broker::Incoming incoming = {};
@@ -227,11 +254,6 @@ void SteamNet::Impl::PumpLoop() {
       const size_t payload_size = static_cast<size_t>(received) - sizeof(incoming);
       if (incoming.data_size != payload_size) {
         continue;
-      }
-      {
-        std::lock_guard<std::mutex> lock(data_mutex);
-        peers.insert(incoming.peer_steam_id);
-        peer_count.store(peers.size());
       }
       HandleMessage(incoming.peer_steam_id,
                     buffer.data() + sizeof(incoming), payload_size);
@@ -325,6 +347,10 @@ void SteamNet::Initialize() {
     return;
   }
 
+  // Steam may deliver a burst of queued packets when a route comes up.
+  const int receive_buffer = 1024 * 1024;
+  setsockopt(impl.socket, SOL_SOCKET, SO_RCVBUF,
+             reinterpret_cast<const char*>(&receive_buffer), sizeof(receive_buffer));
   sockaddr_in local = {};
   local.sin_family = AF_INET;
   local.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
@@ -485,6 +511,7 @@ void SteamNet::Initialize() {
     std::lock_guard<std::mutex> lock(impl.data_mutex);
     impl.messages = messages;
     impl.local_steam_id = local_steam_id;
+    impl.unbound_drops = impl.queue_drops = impl.consumed = 0;
     impl.peers.clear();
     impl.callbacks = std::make_unique<Impl::Callbacks>(&impl);
   }
@@ -543,6 +570,7 @@ void SteamNet::Shutdown() {
     std::lock_guard<std::mutex> lock(impl.data_mutex);
     impl.local_steam_id = 0;
     impl.peer_count.store(0);
+    impl.unbound_drops = impl.queue_drops = impl.consumed = 0;
     impl.peers.clear();
     impl.inboxes.clear();
     impl.listeners.clear();
@@ -553,6 +581,7 @@ void SteamNet::Shutdown() {
     impl.callbacks.reset();
     impl.messages = nullptr;
     impl.local_steam_id = 0;
+    impl.unbound_drops = impl.queue_drops = impl.consumed = 0;
     impl.peers.clear();
     impl.inboxes.clear();
     impl.listeners.clear();
@@ -644,7 +673,7 @@ bool SteamNet::SendToPeer(uint64_t steam_id, uint16_t dst_port,
 
   const EResult result = impl_->messages->SendMessageToUser(
       identity, buffer.data(), static_cast<uint32>(buffer.size()),
-      k_nSteamNetworkingSend_UnreliableNoDelay |
+      k_nSteamNetworkingSend_UnreliableNoNagle |
           k_nSteamNetworkingSend_AutoRestartBrokenSession,
       kSteamChannel);
 
@@ -698,6 +727,7 @@ bool SteamNet::PopDatagram(uint16_t port, SteamDatagram* out) {
   if (it == impl_->inboxes.end() || it->second.empty()) {
     return false;
   }
+  ++impl_->consumed;
   *out = std::move(it->second.front());
   it->second.pop_front();
   return true;
