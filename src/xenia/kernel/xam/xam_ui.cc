@@ -1,3 +1,4 @@
+#include <future>
 /**
  ******************************************************************************
  * Xenia : Xbox 360 Emulator Research Project                                 *
@@ -1845,30 +1846,33 @@ bool xeDrawSessionsContent(
 
     if (ImGui::Button("Refresh",
                       ImVec2(ImGui::GetContentRegionAvail().x, 25))) {
-      sessions->clear();
-      sessions_args.refresh_sessions = true;
+      sessions_args.next_refresh = {};
     }
 
     ImGui::Separator();
-
     ImGui::Spacing();
     ImGui::Spacing();
 
-    if (sessions_args.refresh_sessions || sessions_args.refresh_sessions_sync) {
-      auto run = [sessions]() {
-        *sessions = kernel_state()->GetXboxLiveAPI()->GetTitleSessions();
+    const auto now = std::chrono::steady_clock::now();
+    if (sessions_args.poll_refresh && sessions_args.poll_refresh()) {
+      sessions_args.poll_refresh = {};
+      sessions_args.next_refresh = now + std::chrono::seconds(10);
+    }
+    if (!sessions_args.poll_refresh &&
+        (sessions_args.refresh_sessions_sync || now >= sessions_args.next_refresh)) {
+      sessions_args.refresh_sessions_sync = false;
+      auto api = kernel_state()->GetXboxLiveAPI();
+      auto pending = std::async(std::launch::async, [api]() {
+        return api->GetTitleSessions();
+      });
+      auto result = std::make_shared<decltype(pending)>(std::move(pending));
+      sessions_args.poll_refresh = [result, sessions]() {
+        if (result->wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
+          return false;
+        }
+        *sessions = result->get();
+        return true;
       };
-
-      if (sessions_args.refresh_sessions_sync) {
-        run();
-
-        sessions_args.refresh_sessions_sync = false;
-      } else {
-        std::thread refresh_sessions_thread(run);
-        refresh_sessions_thread.detach();
-
-        sessions_args.refresh_sessions = false;
-      }
     }
 
     for (auto& session : *sessions) {

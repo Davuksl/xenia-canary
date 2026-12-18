@@ -18,6 +18,7 @@
 #include "xenia/base/logging.h"
 #include "xenia/emulator.h"
 #include "xenia/kernel/XLiveAPI.h"
+#include "xenia/kernel/steam_net.h"
 #include "xenia/kernel/user_module.h"
 #include "xenia/kernel/util/guest_string_writer.h"
 #include "xenia/kernel/xam/unmarshaller/generic_unmarshaller.h"
@@ -1026,6 +1027,10 @@ X_HRESULT XLiveBaseApp::XInviteGetAcceptedInfo(uint32_t buffer_ptr,
     }
   }
 
+  if (session.HasSteamID() &&
+      !SteamNet::Get().PreparePeer(session.SteamID_UInt())) {
+    return X_ONLINE_E_SESSION_NOT_FOUND;
+  }
   kernel_state_->GetXboxLiveAPI()->SessionPreJoin(session_id, local_members);
 
   Uint64toXNKID(session.SessionID_UInt(), &invite_info->host_info.sessionID);

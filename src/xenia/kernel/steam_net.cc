@@ -96,6 +96,7 @@ struct SteamNet::Impl {
   HANDLE broker_process = nullptr;
   uint64_t broker_token = 0;
   std::mutex send_mutex;
+  std::atomic<uint64_t> ready_peer{0};
   bool SendBrokerPacket(const void* data, size_t length);
 #endif
 };
@@ -230,6 +231,11 @@ void SteamNet::Impl::PumpLoop() {
         local_steam_id = status.local_steam_id;
         peer_count.store(status.peer_count);
       }
+    } else if (header.type == steam_net_broker::Type::Ready &&
+               received == sizeof(steam_net_broker::Send)) {
+      steam_net_broker::Send reply{};
+      std::memcpy(&reply, buffer.data(), sizeof(reply));
+      ready_peer.store(reply.peer_steam_id);
     } else if (header.type == steam_net_broker::Type::Traffic &&
                received == sizeof(steam_net_broker::Traffic)) {
       steam_net_broker::Traffic stats{};
@@ -609,6 +615,36 @@ size_t SteamNet::GetActivePeerCount() const {
 #else
   std::lock_guard<std::mutex> lock(impl_->data_mutex);
   return impl_->peers.size();
+#endif
+}
+
+bool SteamNet::PreparePeer(uint64_t steam_id) {
+#if defined(XE_PLATFORM_WIN32)
+  if (!IsInitialized() || !steam_id || steam_id == GetLocalSteamID()) {
+    return true;
+  }
+  steam_net_broker::Send request{};
+  request.header.magic = steam_net_broker::kMagic;
+  request.header.token = impl_->broker_token;
+  request.header.type = steam_net_broker::Type::Prepare;
+  request.peer_steam_id = steam_id;
+  impl_->ready_peer.store(0);
+  // Start the route before returning the invite to the title. Poll locally.
+  for (int i = 0; i < 80 && IsInitialized(); ++i) {
+    request.header.reserved[0] = i % 20 == 0;
+    if (!impl_->SendBrokerPacket(&request, sizeof(request))) {
+      break;
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    if (impl_->ready_peer.load() == steam_id) {
+      XELOGI("SteamNet: host route ready after {} polls", i + 1);
+      return true;
+    }
+  }
+  XELOGW("SteamNet: host route unavailable before join");
+  return false;
+#else
+  return true;
 #endif
 }
 

@@ -25,6 +25,8 @@ enum class Type : uint8_t {
   Incoming = 4,
   Stop = 5,
   Traffic = 6,
+  Prepare = 7,
+  Ready = 8,
 };
 
 #pragma pack(push, 1)

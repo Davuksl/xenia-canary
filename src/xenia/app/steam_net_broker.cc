@@ -185,6 +185,31 @@ int RunBroker(uint64_t token, uint16_t client_port, HANDLE parent) {
                      sizeof(traffic), 0,
                      reinterpret_cast<const sockaddr*>(&client), sizeof(client));
             }
+          } else if (header.type == Type::Prepare && received == sizeof(Send)) {
+            Send request{};
+            std::memcpy(&request, buffer.data(), sizeof(request));
+            if (request.peer_steam_id && request.peer_steam_id != local_steam_id) {
+              SteamNetworkingIdentity identity;
+              identity.Clear();
+              identity.SetSteamID64(request.peer_steam_id);
+              const auto state = messages->GetSessionConnectionInfo(
+                  identity, nullptr, nullptr);
+              if (state == k_ESteamNetworkingConnectionState_Connected) {
+                request.header.type = Type::Ready;
+                sendto(socket, reinterpret_cast<const char*>(&request),
+                       sizeof(request), 0,
+                       reinterpret_cast<const sockaddr*>(&client), sizeof(client));
+              } else if (header.reserved[0]) {
+                // Shorter than a game header, so even older peers discard it.
+                if (messages->SendMessageToUser(
+                        identity, &header.magic, sizeof(header.magic),
+                        k_nSteamNetworkingSend_ReliableNoNagle |
+                            k_nSteamNetworkingSend_AutoRestartBrokenSession,
+                        xe::kernel::steam_net_broker::kSteamChannel) == k_EResultOK) {
+                  peers.insert(request.peer_steam_id);
+                }
+              }
+            }
           } else if (header.type == Type::Stop) {
             running = false;
           } else if (header.type == Type::Send &&

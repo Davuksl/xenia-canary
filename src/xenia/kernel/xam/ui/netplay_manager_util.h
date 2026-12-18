@@ -10,6 +10,9 @@
 #ifndef XENIA_KERNEL_XAM_UI_NETPLAY_MANAGER_UI_H_
 #define XENIA_KERNEL_XAM_UI_NETPLAY_MANAGER_UI_H_
 
+#include <chrono>
+#include <functional>
+
 #include "third_party/imgui/imgui.h"
 
 namespace xe {
@@ -45,7 +48,9 @@ struct SessionsContentArgs {
   bool first_draw = false;
   bool sessions_open = false;
   bool filter_own = false;
-  bool refresh_sessions = false;
+  std::chrono::steady_clock::time_point next_refresh =
+      std::chrono::steady_clock::now() + std::chrono::seconds(10);
+  std::function<bool()> poll_refresh;
   bool refresh_sessions_sync = false;
 };
 
