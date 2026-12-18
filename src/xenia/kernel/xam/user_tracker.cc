@@ -1760,46 +1760,34 @@ void UserTracker::PeriodicMaintenance(uint64_t xuid, size_t iteration_count) {
   // Check heartbeat every 10s.
   const auto heartbeat_modulo = 10s / periodic_maintenance_interval_;
 
-  if (iteration_count == 0) {
-    backend_avalability_ = xbox_live_api->Heartbeat();
-  }
-
-  if (!(iteration_count % heartbeat_modulo)) {
+  if (!(iteration_count % heartbeat_modulo) &&
+      xbox_live_api->GetInitState() != XLiveAPI::InitState::Pending) {
     if (xbox_live_api->Heartbeat()) {
-      // Refresh connection.
-      if (!xbox_live_api->IsConnectedToServer() && !backend_avalability_) {
-        if (xbox_live_api->SelectNetworkMode(cvars::network_mode)) {
-          if (LoggedInToLive()) {
-            new xe::ui::HostNotificationWindow(
-                kernel_state()->emulator()->imgui_drawer(),
-                "Connected to Xbox Live", "Xbox Live", 0);
-          } else {
-            new xe::ui::HostNotificationWindow(
-                kernel_state()->emulator()->imgui_drawer(),
-                "Xbox Live is now available", "Xbox Live", 0);
-          }
+      missed_heartbeats_ = 0;
+      // A fallback to Systemlink changes the active mode, not the user's choice.
+      const auto preferred = xbox_live_api->preferred_network_mode();
+      if (preferred != NETWORK_MODE::OFFLINE &&
+          (!xbox_live_api->IsConnectedToServer() ||
+           preferred != cvars::network_mode) &&
+          xbox_live_api->SelectNetworkMode(preferred)) {
+        xbox_live_api->RegisterPlayer(xuid);
+        if (preferred == NETWORK_MODE::XBOXLIVE && LoggedInToLive()) {
+          new xe::ui::HostNotificationWindow(
+              kernel_state()->emulator()->imgui_drawer(),
+              "Connected to Xbox Live", "Xbox Live", 0);
         }
-
-        backend_avalability_ = true;
       }
-    } else {
-      if (xbox_live_api->IsConnectedToServer() && backend_avalability_) {
-        const NETWORK_MODE current_mode =
-            static_cast<NETWORK_MODE>(cvars::network_mode);
-
-        if (xbox_live_api->SelectNetworkMode(NETWORK_MODE::LAN)) {
-          if (current_mode == NETWORK_MODE::XBOXLIVE) {
-            new xe::ui::HostNotificationWindow(
-                kernel_state()->emulator()->imgui_drawer(),
-                "Disconnected from Xbox Live", "Xbox Live", 0);
-          } else {
-            new xe::ui::HostNotificationWindow(
-                kernel_state()->emulator()->imgui_drawer(),
-                "Xbox Live is unavailable", "Xbox Live", 0);
-          }
-
-          backend_avalability_ = false;
-        }
+    } else if (++missed_heartbeats_ >= 3 &&
+               xbox_live_api->IsConnectedToServer() &&
+               cvars::network_mode == NETWORK_MODE::XBOXLIVE) {
+      // Ignore isolated timeouts. Recheck connectivity before falling back.
+      missed_heartbeats_ = 0;
+      XELOGW("Xbox Live: three consecutive heartbeat failures");
+      xbox_live_api->SelectNetworkMode(NETWORK_MODE::LAN);
+      if (cvars::network_mode == NETWORK_MODE::LAN) {
+        new xe::ui::HostNotificationWindow(
+            kernel_state()->emulator()->imgui_drawer(),
+            "Disconnected from Xbox Live", "Xbox Live", 0);
       }
     }
   }

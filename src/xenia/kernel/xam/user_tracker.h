@@ -183,7 +183,7 @@ class UserTracker {
   std::set<uint64_t> tracked_xuids_;
 
   const std::chrono::seconds periodic_maintenance_interval_ = 5s;
-  std::atomic<bool> backend_avalability_ = false;
+  std::atomic<unsigned> missed_heartbeats_{0};
 
   struct CaseInsensitive {
     bool operator()(const std::u16string lhs, const std::u16string rhs) const {

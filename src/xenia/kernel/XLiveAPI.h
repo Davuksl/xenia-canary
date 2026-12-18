@@ -10,6 +10,7 @@
 #ifndef XENIA_KERNEL_XLIVEAPI_H_
 #define XENIA_KERNEL_XLIVEAPI_H_
 
+#include <atomic>
 #include <future>
 #include <mutex>
 #include <span>
@@ -86,7 +87,8 @@ class XLiveAPI {
 
   void BroadcastNetworkStatus() const;
 
-  void SetNetworkMode(uint32_t mode) const;
+  void SetNetworkMode(uint32_t mode);
+  uint32_t preferred_network_mode() const { return preferred_mode_.load(); }
 
   bool SelectNetworkMode(uint32_t mode);
 
@@ -314,6 +316,7 @@ class XLiveAPI {
 
   sockaddr_in online_ip_ = {};
 
+  std::atomic<uint32_t> preferred_mode_;
   InitState initialized_ = InitState::Pending;
 
   bool xuid_mismatch_ = false;

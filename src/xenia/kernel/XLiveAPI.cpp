@@ -72,7 +72,7 @@ using namespace rapidjson;
 namespace xe {
 namespace kernel {
 
-XLiveAPI::XLiveAPI() {
+XLiveAPI::XLiveAPI() : preferred_mode_(cvars::network_mode) {
   if (cvars::network_mode == NETWORK_MODE::OFFLINE) {
     initialized_ = InitState::Failed;
   }
@@ -263,7 +263,8 @@ void XLiveAPI::BroadcastNetworkStatus() const {
   }
 }
 
-void XLiveAPI::SetNetworkMode(uint32_t mode) const {
+void XLiveAPI::SetNetworkMode(uint32_t mode) {
+  preferred_mode_.store(mode);
   OVERRIDE_int32(network_mode, mode);
 }
 
