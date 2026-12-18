@@ -29,9 +29,9 @@ Play supported Xbox 360 games with friends on Windows. This fork uses [Xenia Web
 [Multiplayer setup and troubleshooting](docs/netplay-en.md) · [Report a network issue](https://github.com/Davuksl/xenia-canary/issues/new?template=netplay.yml)
 
 <p align="center">
-  <img src="assets/minecraft-steam-netplay.png" width="100%" alt="Three Minecraft players standing together in a desert next to a savanna">
+  <img src="assets/minecraft-steam-netplay.png" width="100%" alt="Me and my friends play together">
   <br>
-  <em>Minecraft: Xbox 360 Edition · Three friends playing together over Steam P2P</em>
+  <em>Minecraft: Xbox 360 Edition · Me and my friends play together over Steam P2P</em>
 </p>
 
 ## Graphics
