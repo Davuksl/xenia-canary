@@ -12,7 +12,8 @@ function(xe_generate_version_h source_dir header_file)
       COMMAND "${GIT_EXECUTABLE}" rev-parse HEAD
       WORKING_DIRECTORY "${source_dir}"
       RESULT_VARIABLE _result
-      OUTPUT_VARIABLE _commit OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+      OUTPUT_VARIABLE _commit OUTPUT_STRIP_TRAILING_WHITESPACE
+      ERROR_VARIABLE _git_error)
   endif()
 
   set(_pr_defines "")
@@ -30,15 +31,44 @@ function(xe_generate_version_h source_dir header_file)
       set(_branch "detached")
     endif()
 
+  elseif(EXISTS "${source_dir}/.git/HEAD")
+    # Some MSBuild environments cannot start Git in the checkout. Read the
+    # current loose ref directly, without caching a previous build's SHA.
+    file(STRINGS "${source_dir}/.git/HEAD" _head LIMIT_COUNT 1)
+    if(_head MATCHES "^ref: refs/heads/([a-zA-Z0-9._/-]+)$")
+      set(_branch "${CMAKE_MATCH_1}")
+      set(_ref "${source_dir}/.git/refs/heads/${_branch}")
+      if(EXISTS "${_ref}")
+        file(STRINGS "${_ref}" _commit LIMIT_COUNT 1)
+      elseif(EXISTS "${source_dir}/.git/packed-refs")
+        file(STRINGS "${source_dir}/.git/packed-refs" _refs REGEX "^[0-9a-f]+ refs/heads/")
+        foreach(_line IN LISTS _refs)
+          if(_line MATCHES "^([0-9a-f]+) refs/heads/(.+)$" AND
+             CMAKE_MATCH_2 STREQUAL _branch)
+            set(_commit "${CMAKE_MATCH_1}")
+          endif()
+        endforeach()
+      endif()
+    else()
+      set(_branch "detached")
+      set(_commit "${_head}")
+    endif()
+    if(NOT _commit MATCHES "^[0-9a-f]+$")
+      message(FATAL_ERROR "Could not resolve Git HEAD: ${_git_error}")
+    endif()
+    string(SUBSTRING "${_commit}" 0 9 _commit_short)
+  else()
+    set(_branch "source")
+    set(_commit "unknown")
+    set(_commit_short "unknown")
+  endif()
+
+  if(NOT _commit STREQUAL "unknown")
     # GitHub Actions pull_request builds record the PR number.
     if("$ENV{GITHUB_EVENT_NAME}" STREQUAL "pull_request" AND
        "$ENV{GITHUB_REF}" MATCHES "^refs/pull/([^/]+)")
       set(_pr_defines "#define XE_BUILD_IS_PR\n#define XE_BUILD_PR_NUMBER \"${CMAKE_MATCH_1}\"\n")
     endif()
-  else()
-    set(_branch "source")
-    set(_commit "unknown")
-    set(_commit_short "unknown")
   endif()
 
   # Only touches the file when its contents change, so nothing recompiles
