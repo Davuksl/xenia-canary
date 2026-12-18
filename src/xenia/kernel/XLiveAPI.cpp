@@ -67,6 +67,9 @@ DEFINE_int32(discord_presence_user_index, 0,
              "User profile index used for Discord rich presence [0, 3].",
              "Live");
 
+#include <mutex>
+#include <random>
+
 using namespace rapidjson;
 
 // TODO:
@@ -556,6 +559,23 @@ std::unique_ptr<HTTPResponseObjectJSON> XLiveAPI::Get(std::string endpoint,
   return PraseResponse(chunk);
 }
 
+// Keep ownership proof private to this process and API/title, even if the
+// public address changes between creating and closing a lobby.
+static std::string LobbyOwnerHeader(const std::string& endpoint) {
+  static std::mutex mutex;
+  static std::unordered_map<std::string, std::string> keys;
+  std::lock_guard<std::mutex> lock(mutex);
+  auto& value = keys[endpoint.substr(0, endpoint.rfind("/sessions"))];
+  if (value.empty()) {
+    std::random_device random;
+    value = "X-Xenia-Lobby-Key: ";
+    for (int i = 0; i < 8; ++i) {
+      value += fmt::format("{:08x}", random());
+    }
+  }
+  return value;
+}
+
 // Send data to the server
 std::unique_ptr<HTTPResponseObjectJSON> XLiveAPI::Post(std::string endpoint,
                                                        const uint8_t* data,
@@ -592,6 +612,10 @@ std::unique_ptr<HTTPResponseObjectJSON> XLiveAPI::Post(std::string endpoint,
     headers = curl_slist_append(headers, "Content-Type: application/json");
     headers = curl_slist_append(headers, "Accept: application/json");
     headers = curl_slist_append(headers, "charset: utf-8");
+
+    if (endpoint.ends_with("/sessions")) {
+      headers = curl_slist_append(headers, LobbyOwnerHeader(endpoint).c_str());
+    }
 
     if (headers == nullptr) {
       return PraseResponse(chunk);
@@ -658,6 +682,10 @@ std::unique_ptr<HTTPResponseObjectJSON> XLiveAPI::SendDelete(
   headers = curl_slist_append(headers, "Content-Type: application/json");
   headers = curl_slist_append(headers, "Accept: application/json");
   headers = curl_slist_append(headers, "charset: utf-8");
+
+  if (endpoint.find("/sessions/") != std::string::npos) {
+    headers = curl_slist_append(headers, LobbyOwnerHeader(endpoint).c_str());
+  }
 
   curl_easy_setopt(curl_handle, CURLOPT_URL, endpoint.c_str());
 
