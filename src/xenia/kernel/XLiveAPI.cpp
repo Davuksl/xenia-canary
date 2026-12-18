@@ -614,6 +614,7 @@ std::unique_ptr<HTTPResponseObjectJSON> XLiveAPI::Post(std::string endpoint,
     headers = curl_slist_append(headers, "charset: utf-8");
 
     if (endpoint.ends_with("/sessions")) {
+      headers = curl_slist_append(headers, "X-Xenia-Heartbeat: 15");
       headers = curl_slist_append(headers, LobbyOwnerHeader(endpoint).c_str());
     }
 

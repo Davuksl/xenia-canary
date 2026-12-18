@@ -1812,9 +1812,8 @@ void UserTracker::PeriodicMaintenance(uint64_t xuid, size_t iteration_count) {
     presence_manager->UpdateXboxLiveLocalUsersPresence({user->xuid()});
   }
 
-  // Keep hosted sessions alive on the backend every 5 minutes.
-  // TODO(Adrian): Deprecate once we can detect user logoff better.
-  const auto session_heartbeat_modulo = 5min / periodic_maintenance_interval_;
+  // Hosts advertising the short lobby lease renew every 15 seconds.
+  const auto session_heartbeat_modulo = 15s / periodic_maintenance_interval_;
   const bool send_session_heartbeat =
       !(iteration_count % session_heartbeat_modulo);
 
