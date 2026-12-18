@@ -3,14 +3,14 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Davuksl/xenia-canary/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/Davuksl/xenia-canary?style=flat-square&amp;color=abed69&amp;label=Release"></a>
+  <a href="https://github.com/Davuksl/xenia-canary-netplay-steamp2p/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/Davuksl/xenia-canary-netplay-steamp2p?style=flat-square&amp;color=abed69&amp;label=Release"></a>
   <img alt="Windows x64" src="https://img.shields.io/badge/Windows-x64-68dfc4?style=flat-square">
   <img alt="Direct3D 12 and Vulkan" src="https://img.shields.io/badge/Direct3D%2012-Vulkan-68dfc4?style=flat-square">
 </p>
 
 # Play Xbox 360 games with a friend
 
-[Download for Windows x64](https://github.com/Davuksl/xenia-canary/releases/download/v1.0.0/Xenia-Canary-Netplay-v1.0.0-Windows-x64.zip) / [Release notes](https://github.com/Davuksl/xenia-canary/releases/latest) / [Public lobbies](https://xenia-webservices-6cww.onrender.com/) / [Project overview](../README.md)
+[Download for Windows x64](https://github.com/Davuksl/xenia-canary-netplay-steamp2p/releases/download/v1.0.0/Xenia-Canary-Netplay-v1.0.0-Windows-x64.zip) / [Release notes](https://github.com/Davuksl/xenia-canary-netplay-steamp2p/releases/latest) / [Public lobbies](https://xenia-webservices-6cww.onrender.com/) / [Project overview](../README.md)
 
 Xenia Web Services lists sessions. Steam P2P carries game traffic when Steam is available and the server supplies peer IDs. Direct UDP may be used as a fallback. Join through the game's multiplayer menu.
 
@@ -37,7 +37,7 @@ Xenia Web Services lists sessions. Steam P2P carries game traffic when Steam is 
 | No matching lobby | Check the game update, mode, slots and API address. Check the public lobby list if applicable. |
 | Joining stalls | Check Steam status on both PCs. Self-hosters should update [Xenia Web Services](https://github.com/Davuksl/Xenia-WebServices) for Steam ID support. |
 
-[Report a networking bug](https://github.com/Davuksl/xenia-canary/issues/new?template=netplay.yml). Remove IP addresses, Steam IDs, XUIDs and personal paths from logs.
+[Report a networking bug](https://github.com/Davuksl/xenia-canary-netplay-steamp2p/issues/new?template=netplay.yml). Remove IP addresses, Steam IDs, XUIDs and personal paths from logs.
 
 ## Automatic updates
 
