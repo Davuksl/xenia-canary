@@ -82,7 +82,6 @@ XLiveAPI::XLiveAPI() {
 
 XLiveAPI::~XLiveAPI() {
   // TODO(Adrian): Cleanup libcurl multiplexing handles.
-  StopHeartbeatMonitor();
   SteamNet::Get().Shutdown();
 }
 
@@ -370,9 +369,6 @@ void XLiveAPI::Init() {
 
   // Delete sessions on start-up.
   DeleteAllSessions();
-
-  // Start heartbeat monitoring
-  StartHeartbeatMonitor();
 }
 
 NETWORK_MODE XLiveAPI::RefreshNetworkMode(bool lan_limit) {
@@ -1569,8 +1565,7 @@ void XLiveAPI::DeleteSession(uint64_t sessionId) {
 
 // TODO(Adrian): Deprecate once we can detect user logoff better.
 void XLiveAPI::SessionHeartbeat(uint64_t session_id, uint64_t xuid) {
-  // Update local heartbeat tracking
-  UpdateHeartbeat(session_id, xuid);
+  // Renew the session without scheduling a player leave.
 
   const std::string endpoint =
       BuildEndpoint(fmt::format("title/{:08X}/sessions/{:016x}/heartbeat",
@@ -1600,65 +1595,6 @@ void XLiveAPI::DeleteAllSessionsByMac() {
 
   if (response->StatusCode() != HTTP_STATUS_CODE::HTTP_OK) {
     XELOGE("Failed to delete all sessions");
-  }
-}
-
-// Update activity timestamp for a player in a session
-void XLiveAPI::UpdateHeartbeat(uint64_t session_id, uint64_t xuid) {
-  std::lock_guard<std::mutex> lock(heartbeat_mutex_);
-  auto& hb = session_heartbeats_[session_id];
-  hb.last_activity = std::chrono::steady_clock::now();
-  hb.xuid = xuid;
-}
-
-// Check for inactive players and kick them
-void XLiveAPI::CheckHeartbeatTimeouts() {
-  std::lock_guard<std::mutex> lock(heartbeat_mutex_);
-  auto now = std::chrono::steady_clock::now();
-  const auto timeout = std::chrono::seconds(5);
-
-  std::vector<std::pair<uint64_t, uint64_t>> to_kick;  // session_id, xuid
-
-  for (auto& [session_id, hb] : session_heartbeats_) {
-    if (now - hb.last_activity > timeout) {
-      to_kick.emplace_back(session_id, hb.xuid);
-    }
-  }
-
-  for (const auto& [session_id, xuid] : to_kick) {
-    XELOGI("Player {:016X} timed out on session {:016X}, kicking", xuid, session_id);
-    session_heartbeats_.erase(session_id);
-    
-    // Call SessionLeaveRemote to notify server
-    std::vector<xe::be<uint64_t>> xuids = {static_cast<xe::be<uint64_t>>(xuid)};
-    SessionLeaveRemote(session_id, xuids);
-    
-    // If host left, delete session
-    // (We'd need to check if this xuid was the host)
-  }
-}
-
-// Start heartbeat monitoring thread
-void XLiveAPI::StartHeartbeatMonitor() {
-  if (heartbeat_thread_running_.exchange(true)) {
-    return;  // Already running
-  }
-  
-  heartbeat_thread_ = std::thread([this]() {
-    while (heartbeat_thread_running_.load()) {
-      CheckHeartbeatTimeouts();
-      std::this_thread::sleep_for(std::chrono::seconds(1));
-    }
-  });
-}
-
-// Stop heartbeat monitoring thread
-void XLiveAPI::StopHeartbeatMonitor() {
-  if (!heartbeat_thread_running_.exchange(false)) {
-    return;
-  }
-  if (heartbeat_thread_.joinable()) {
-    heartbeat_thread_.join();
   }
 }
 
@@ -2039,11 +1975,6 @@ bool XLiveAPI::Heartbeat() const {
 
 void XLiveAPI::SessionJoinRemote(uint64_t sessionId,
                                  std::unordered_map<uint64_t, bool> members) {
-  // Update heartbeat for all joining members
-  for (const auto& [xuid, is_private] : members) {
-    UpdateHeartbeat(sessionId, xuid);
-  }
-
   std::string endpoint =
       BuildEndpoint(fmt::format("title/{:08X}/sessions/{:016x}/join",
                                 kernel_state()->title_id(), sessionId));

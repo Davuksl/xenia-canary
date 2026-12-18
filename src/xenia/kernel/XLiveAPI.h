@@ -334,26 +334,6 @@ class XLiveAPI {
 
   std::map<uint32_t, std::vector<uint8_t>> cached_gamerpics = {};
 
-  // Heartbeat timeout tracking
-  struct HeartbeatInfo {
-    std::chrono::steady_clock::time_point last_activity;
-    uint64_t xuid;
-  };
-  std::map<uint64_t, HeartbeatInfo> session_heartbeats_;  // session_id -> xuid -> last_activity
-  std::mutex heartbeat_mutex_;
-  std::atomic<bool> heartbeat_thread_running_{false};
-  std::thread heartbeat_thread_;
-
-  // Update activity timestamp for a player in a session
-  void UpdateHeartbeat(uint64_t session_id, uint64_t xuid);
-
-  // Check for inactive players and kick them
-  void CheckHeartbeatTimeouts();
-
-  // Start/stop heartbeat monitoring thread
-  void StartHeartbeatMonitor();
-  void StopHeartbeatMonitor();
-
   static std::unique_ptr<HTTPResponseObjectJSON> Get(
       const std::string endpoint, const uint32_t timeout = 0);
 
