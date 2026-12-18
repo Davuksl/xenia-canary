@@ -266,9 +266,9 @@ class XLiveAPI {
 
   std::string OnlineIP_str() const { return ip_to_string(online_ip_); };
 
-  std::string GetDefaultLocalServer() const { return default_local_server_; };
-
-  std::string GetDefaultPublicServer() const { return default_public_server_; };
+  static constexpr char kPublicServer[] =
+      "https://xenia-webservices-6cww.onrender.com/";
+  std::string GetDefaultPublicServer() const { return kPublicServer; }
 
   bool IsXUIDMismatched() const { return xuid_mismatch_; }
 
@@ -309,11 +309,6 @@ class XLiveAPI {
   static void CacheSteamIDForIP(uint32_t ip, uint64_t steam_id);
 
  private:
-  const std::string default_local_server_ = "192.168.0.1:36000/";
-
-  const std::string default_public_server_ =
-      "https://xenia-webservices-6cww.onrender.com/";
-
   sockaddr_in online_ip_ = {};
 
   std::atomic<uint32_t> preferred_mode_;

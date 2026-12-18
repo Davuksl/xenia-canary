@@ -28,13 +28,18 @@
 #include "xenia/kernel/util/friends_util.h"
 #include "xenia/kernel/util/shim_utils.h"
 
-DEFINE_string(api_address, "192.168.0.1:36000/",
+DEFINE_string(api_address, xe::kernel::XLiveAPI::kPublicServer,
               "Xenia Server Address e.g. IP:PORT", "Live");
 
+UPDATE_from_string(api_address, 2026, 12, 18, 14, "192.168.0.1:36000/");
+
 DEFINE_string(
-    api_list, "https://xenia-netplay-2a0298c0e3f4.herokuapp.com/,",
+    api_list, std::string(xe::kernel::XLiveAPI::kPublicServer) + ",",
     "Comma delimited list URL1, URL2 (Max 10). Set api_address during runtime.",
     "Live");
+
+UPDATE_from_string(api_list, 2026, 12, 18, 14,
+                   "https://xenia-netplay-2a0298c0e3f4.herokuapp.com/,");
 
 DEFINE_bool(log_mask_ips, true, "Do not include P2P IPs inside the log",
             "Live");
@@ -160,7 +165,7 @@ void XLiveAPI::GetXnAddrFromSessionObject(SessionObjectJSON session,
 
 std::vector<std::string> XLiveAPI::ParseAPIList() const {
   if (cvars::api_list.empty()) {
-    OVERRIDE_string(api_list, default_public_server_ + ",");
+    OVERRIDE_string(api_list, GetDefaultPublicServer() + ",");
   }
 
   const uint32_t limit = 10;
@@ -209,7 +214,7 @@ void XLiveAPI::RemoveAPIAddress(std::string address) const {
     return;
   }
 
-  if (cvars::api_address == default_public_server_) {
+  if (address == kPublicServer) {
     return;
   }
 
@@ -224,7 +229,7 @@ void XLiveAPI::RemoveAPIAddress(std::string address) const {
   cvars::api_list = BuildCSVFromVector(api_addresses);
 
   if (cvars::api_address == address) {
-    OVERRIDE_string(api_address, default_public_server_);
+    OVERRIDE_string(api_address, kPublicServer);
   }
 
   OVERRIDE_string(api_list, cvars::api_list);
@@ -316,8 +321,7 @@ std::string XLiveAPI::GetApiAddress() {
       ParseDelimitedList(cvars::api_address, 1);
 
   if (api_addresses.empty()) {
-    cvars::api_address =
-        kernel_state()->GetXboxLiveAPI()->GetDefaultLocalServer();
+    cvars::api_address = kPublicServer;
   } else {
     cvars::api_address = api_addresses.front();
   }
