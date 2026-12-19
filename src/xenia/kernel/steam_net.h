@@ -45,7 +45,8 @@ class SteamNet {
 
   // Ports are host byte order guest ports.
   bool PreparePeer(uint64_t steam_id);
-  void WarmHost(uint64_t steam_id, uint64_t session_id);
+  void WarmHost(uint64_t steam_id, uint64_t session_id, bool from_invite = false);
+  bool ConsumeInviteWarmup(uint64_t steam_id, uint64_t session_id);
   bool SendToPeer(uint64_t steam_id, uint16_t dst_port, uint16_t src_port,
                   const uint8_t* data, size_t len);
 

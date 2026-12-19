@@ -1033,7 +1033,8 @@ X_HRESULT XLiveBaseApp::XInviteGetAcceptedInfo(uint32_t buffer_ptr,
   }
   kernel_state_->GetXboxLiveAPI()->SessionPreJoin(session_id, local_members);
   if (kernel_state_->title_id() == 0x584111F7 && session.HasSteamID()) {
-    SteamNet::Get().WarmHost(session.SteamID_UInt(), session_id);
+    SteamNet::Get().WarmHost(session.SteamID_UInt(), session_id,
+                             /*from_invite=*/true);
   }
 
   Uint64toXNKID(session.SessionID_UInt(), &invite_info->host_info.sessionID);

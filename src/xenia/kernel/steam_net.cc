@@ -113,6 +113,10 @@ struct SteamNet::Impl {
   std::atomic<uint64_t> warming_host{0};
   std::atomic<uint64_t> acknowledged{0};
   std::atomic<bool> lookup_pending{false};
+  std::mutex warm_mutex;
+  uint64_t invited_host = 0;
+  uint64_t invited_session = 0;
+  uint64_t invite_deadline = 0;
   bool SendBrokerPacket(const void* data, size_t length);
 #endif
 };
@@ -724,9 +728,24 @@ bool SteamNet::PreparePeer(uint64_t steam_id) {
 #endif
 }
 
-void SteamNet::WarmHost(uint64_t steam_id, uint64_t session_id) {
+bool SteamNet::ConsumeInviteWarmup(uint64_t steam_id, uint64_t session_id) {
+#if defined(XE_PLATFORM_WIN32)
+  std::lock_guard lock(impl_->warm_mutex);
+  const bool ready = steam_id && impl_->invited_host == steam_id &&
+                     impl_->invited_session == session_id &&
+                     GetTickCount64() < impl_->invite_deadline;
+  impl_->invite_deadline = 0;
+  return ready;
+#else
+  return false;
+#endif
+}
+
+void SteamNet::WarmHost(uint64_t steam_id, uint64_t session_id, bool from_invite) {
 #if defined(XE_PLATFORM_WIN32)
   if (!IsInitialized() || !steam_id || steam_id == GetLocalSteamID()) return;
+  std::lock_guard lock(impl_->warm_mutex);
+  impl_->invite_deadline = 0;
   const JoinProbe probe{session_id, GetTickCount64(), kJoinProbeMagic, 0};
   impl_->acknowledged.store(0);
   impl_->warming_host.store(steam_id);
@@ -738,6 +757,13 @@ void SteamNet::WarmHost(uint64_t steam_id, uint64_t session_id) {
     }
   }
   impl_->warming_host.store(0);
+  // A direct invite already waited for the host, including legacy hosts
+  // without probe support. Do not wait again when the game creates its session.
+  if (from_invite) {
+    impl_->invited_host = steam_id;
+    impl_->invited_session = session_id;
+    impl_->invite_deadline = GetTickCount64() + 30000;
+  }
   XELOGI("SteamNet: guest lookup acknowledged={} elapsed={}ms",
          impl_->acknowledged.load() == probe.nonce, GetTickCount64() - probe.nonce);
 #endif

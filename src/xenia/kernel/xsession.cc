@@ -13,6 +13,7 @@
 #include "xenia/base/logging.h"
 #include "xenia/emulator.h"
 #include "xenia/kernel/XLiveAPI.h"
+#include "xenia/kernel/steam_net.h"
 #include "xenia/kernel/xsession.h"
 #include "xenia/ui/imgui_host_notification.h"
 
@@ -144,7 +145,10 @@ X_RESULT XSession::CreateSession(uint32_t user_index, uint8_t public_slots,
     CreateHostSession(SessionInfo_ptr, Nonce_ptr, user_index, public_slots,
                       private_slots, flags);
   } else {
-    JoinExistingSession(SessionInfo_ptr);
+    const X_RESULT result = JoinExistingSession(SessionInfo_ptr);
+    if (result != X_ERROR_SUCCESS) {
+      return result;
+    }
   }
 
   local_details_.GameType =
@@ -261,6 +265,28 @@ X_RESULT XSession::JoinExistingSession(XSESSION_INFO* session_info) {
 
   const auto session =
       kernel_state()->GetXboxLiveAPI()->XSessionGet(session_id_);
+
+  // Minecraft Join Any bypasses the accepted-invite path. Prepare only
+  // the chosen lobby, never every search result or a local/system-link game.
+  if (kernel_state()->title_id() == 0x584111F7 && IsXboxLiveSession() &&
+      session.HasSteamID() && SteamNet::Get().IsInitialized()) {
+    auto& steam = SteamNet::Get();
+    const auto host = session.SteamID_UInt();
+    const auto profile = kernel_state()->xam_state()->GetUserProfile(owner_xuid_);
+    if (host && host != steam.GetLocalSteamID() && profile &&
+        profile->IsSignedInToLive() &&
+        !steam.ConsumeInviteWarmup(host, session_id_)) {
+      XELOGI("SteamNet: preparing Minecraft matchmaking join");
+      if (!steam.PreparePeer(host)) {
+        return X_ONLINE_E_SESSION_NOT_FOUND;
+      }
+      // The host checks the session ID returned by players/find. Register
+      // before probing instead of waiting for the asynchronous XSessionJoin.
+      kernel_state()->GetXboxLiveAPI()->SessionPreJoin(
+          session_id_, {profile->GetOnlineXUID()});
+      steam.WarmHost(host, session_id_);
+    }
+  }
 
   // Begin XNetRegisterKey?
 
