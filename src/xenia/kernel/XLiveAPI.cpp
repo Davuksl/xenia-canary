@@ -20,6 +20,7 @@
 #include "xenia/base/cvar.h"
 #include "xenia/base/logging.h"
 #include "xenia/base/string_util.h"
+#include "xenia/base/system.h"
 #include "xenia/emulator.h"
 #include "xenia/kernel/XLiveAPI.h"
 #include "xenia/kernel/steam_net.h"
@@ -27,6 +28,8 @@
 #include "xenia/kernel/util/curl_utils.h"
 #include "xenia/kernel/util/friends_util.h"
 #include "xenia/kernel/util/shim_utils.h"
+
+#include "version.h"
 
 DEFINE_string(api_address, xe::kernel::XLiveAPI::kPublicServer,
               "Xenia Server Address e.g. IP:PORT", "Live");
@@ -72,9 +75,16 @@ DEFINE_int32(discord_presence_user_index, 0,
 
 using namespace rapidjson;
 
+static const char* GetUserAgent() {
+  static const std::string user_agent =
+      fmt::format("{}/{} ({})", XE_BUILD_BRANCH, XE_BUILD_COMMIT_SHORT,
+                  xe::GetPlatformDescription());
+
+  return user_agent.c_str();
+}
+
 // TODO:
-// Use the overlapped task for asynchronous curl requests.
-// API endpoint lookup table
+// Slow HTTP calls delay other overlapped calls on the kernel dispatch thread.
 
 // https://patents.google.com/patent/US20060287099A1
 namespace xe {
@@ -568,7 +578,7 @@ std::unique_ptr<HTTPResponseObjectJSON> XLiveAPI::Get(std::string endpoint,
   curl_easy_setopt(curl_handle, CURLOPT_URL, endpoint.c_str());
   curl_easy_setopt(curl_handle, CURLOPT_CUSTOMREQUEST, "GET");
   curl_easy_setopt(curl_handle, CURLOPT_HTTPHEADER, headers);
-  curl_easy_setopt(curl_handle, CURLOPT_USERAGENT, "xenia");
+  curl_easy_setopt(curl_handle, CURLOPT_USERAGENT, GetUserAgent());
   curl_easy_setopt(curl_handle, CURLOPT_WRITEFUNCTION, callback);
   curl_easy_setopt(curl_handle, CURLOPT_WRITEDATA, (void*)&chunk);
 
@@ -619,13 +629,14 @@ std::unique_ptr<HTTPResponseObjectJSON> XLiveAPI::Post(std::string endpoint,
                                                        const uint8_t* data,
                                                        size_t data_size) {
   response_data chunk = {};
-  CURL* curl_handle = curl_easy_init();
-  CURLcode result;
 
   if (GetInitState() == InitState::Failed) {
     XELOGE("XLiveAPI::Post: Initialization failed");
     return PraseResponse(chunk);
   }
+
+  CURL* curl_handle = curl_easy_init();
+  CURLcode result;
 
   if (!curl_handle) {
     XELOGE("XLiveAPI::Post: Cannot initialize CURL");
@@ -640,7 +651,7 @@ std::unique_ptr<HTTPResponseObjectJSON> XLiveAPI::Post(std::string endpoint,
 
   curl_easy_setopt(curl_handle, CURLOPT_URL, endpoint.c_str());
   curl_easy_setopt(curl_handle, CURLOPT_CUSTOMREQUEST, "POST");
-  curl_easy_setopt(curl_handle, CURLOPT_USERAGENT, "xenia");
+  curl_easy_setopt(curl_handle, CURLOPT_USERAGENT, GetUserAgent());
   curl_easy_setopt(curl_handle, CURLOPT_POSTFIELDS, data);
 
   if (data_size > 0) {
@@ -730,7 +741,7 @@ std::unique_ptr<HTTPResponseObjectJSON> XLiveAPI::SendDelete(
 
   curl_easy_setopt(curl_handle, CURLOPT_CUSTOMREQUEST, "DELETE");
   curl_easy_setopt(curl_handle, CURLOPT_HTTPHEADER, headers);
-  curl_easy_setopt(curl_handle, CURLOPT_USERAGENT, "xenia");
+  curl_easy_setopt(curl_handle, CURLOPT_USERAGENT, GetUserAgent());
   curl_easy_setopt(curl_handle, CURLOPT_CONNECTTIMEOUT, 5L);
   curl_easy_setopt(curl_handle, CURLOPT_TIMEOUT, 8L);
 
@@ -775,10 +786,6 @@ std::vector<HTTPResponseObjectJSON> XLiveAPI::GetMulti(
     return {};
   }
 
-  curl_easy_setopt(curl_multi_handle, CURLOPT_HTTP_VERSION,
-                   CURL_HTTP_VERSION_2_0);
-  // curl_easy_setopt(curl_multi_handle, CURLOPT_PIPEWAIT, 1L);
-
   std::unordered_map<CURL*, std::unique_ptr<response_data>> tasks;
 
   std::unordered_map<CURL*, size_t> handle_to_index;
@@ -798,7 +805,7 @@ std::vector<HTTPResponseObjectJSON> XLiveAPI::GetMulti(
     curl_easy_setopt(curl_handle, CURLOPT_URL, url.c_str());
     curl_easy_setopt(curl_handle, CURLOPT_CUSTOMREQUEST, "GET");
     curl_easy_setopt(curl_handle, CURLOPT_HTTPHEADER, headers);
-    curl_easy_setopt(curl_handle, CURLOPT_USERAGENT, "xenia");
+    curl_easy_setopt(curl_handle, CURLOPT_USERAGENT, GetUserAgent());
     curl_easy_setopt(curl_handle, CURLOPT_WRITEFUNCTION, callback);
     curl_easy_setopt(curl_handle, CURLOPT_WRITEDATA, task.get());
 
@@ -2061,6 +2068,7 @@ bool XLiveAPI::Heartbeat() const {
 
   util::SetCurlCABundle(curl);
   curl_easy_setopt(curl, CURLOPT_URL, endpoint.c_str());
+  curl_easy_setopt(curl, CURLOPT_USERAGENT, GetUserAgent());
   curl_easy_setopt(curl, CURLOPT_NOBODY, 1L);
   curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 5L);
   curl_easy_setopt(curl, CURLOPT_TIMEOUT, 8L);
@@ -2344,6 +2352,7 @@ XLiveAPI::XStorageEnumerate(std::string server_path, uint32_t max_items) {
                                        static_cast<int>(server_path.size()));
 
   if (!encoded_url) {
+    curl_easy_cleanup(curl);
     return {};
   }
 
