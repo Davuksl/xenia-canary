@@ -98,10 +98,23 @@ NetworkAdapterManager::GetAdapterFromIfIndex(const int32_t IfIndex) const {
 
 std::string NetworkAdapterManager::GetAdapterFriendlyName(
     IP_ADAPTER_ADDRESSES adapter) const {
-  const std::string interface_name =
-      xe::to_utf8(reinterpret_cast<char16_t*>(adapter.FriendlyName));
-
-  return interface_name;
+  // Some virtual adapters expose unpaired UTF-16 surrogates. Never let a
+  // display label abort network discovery or change the selected adapter.
+  if (adapter.FriendlyName && *adapter.FriendlyName) {
+    const int size = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS,
+                                         adapter.FriendlyName, -1, nullptr, 0,
+                                         nullptr, nullptr);
+    if (size > 1) {
+      std::string name(size, '\0');
+      if (WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS,
+                              adapter.FriendlyName, -1, name.data(), size,
+                              nullptr, nullptr) == size) {
+        name.pop_back();
+        return name;
+      }
+    }
+  }
+  return fmt::format("Network adapter #{}", adapter.IfIndex);
 }
 
 std::vector<std::string> NetworkAdapterManager::GetAdaptersNames() const {
