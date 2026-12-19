@@ -456,19 +456,6 @@ void SteamNet::Initialize() {
     return;
   }
 
-  sockaddr_in broker = {};
-  broker.sin_family = AF_INET;
-  broker.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-  broker.sin_port = htons(steam_net_broker::kPort);
-  if (connect(impl.socket, reinterpret_cast<const sockaddr*>(&broker),
-              sizeof(broker)) != 0) {
-    closesocket(impl.socket);
-    impl.socket = INVALID_SOCKET;
-    WSACleanup();
-    impl.state.store(Impl::State::Failed);
-    return;
-  }
-
   std::random_device random;
   impl.broker_token = (uint64_t(random()) << 32) ^ random() ^
                       GetTickCount64() ^ GetCurrentProcessId();
@@ -517,22 +504,36 @@ void SteamNet::Initialize() {
   bool initialized = false;
   const auto deadline = GetTickCount64() + 10000;
   while (GetTickCount64() < deadline) {
-    impl.SendBrokerPacket(&hello, sizeof(hello));
-    std::array<uint8_t, sizeof(steam_net_broker::Status)> response = {};
-    const int received = recv(impl.socket, reinterpret_cast<char*>(response.data()),
-                              static_cast<int>(response.size()), 0);
-    // Windows may report ICMP port unreachable immediately before bind.
-    if (WaitForSingleObject(impl.broker_process,
-                            received == SOCKET_ERROR ? 50 : 0) != WAIT_TIMEOUT) {
+    sockaddr_in broker{};
+    int broker_len = sizeof(broker);
+    std::array<uint8_t, sizeof(steam_net_broker::Status)> response{};
+    const int received = recvfrom(
+        impl.socket, reinterpret_cast<char*>(response.data()),
+        static_cast<int>(response.size()), 0,
+        reinterpret_cast<sockaddr*>(&broker), &broker_len);
+    if (WaitForSingleObject(impl.broker_process, 0) != WAIT_TIMEOUT) {
+      DWORD code = 0;
+      GetExitCodeProcess(impl.broker_process, &code);
+      XELOGW("SteamNet: helper exited during startup (code {})", code);
       break;
     }
-    if (received == sizeof(steam_net_broker::Status)) {
+    if (received == sizeof(steam_net_broker::Status) &&
+        broker.sin_family == AF_INET &&
+        broker.sin_addr.s_addr == htonl(INADDR_LOOPBACK) && broker.sin_port) {
       steam_net_broker::Status status = {};
       std::memcpy(&status, response.data(), sizeof(status));
       if (status.header.magic == steam_net_broker::kMagic &&
           status.header.token == impl.broker_token &&
           status.header.type == steam_net_broker::Type::Status &&
           status.initialized && status.local_steam_id) {
+        // Only pin the socket after checking the per-launch token.
+        if (connect(impl.socket, reinterpret_cast<const sockaddr*>(&broker),
+                    sizeof(broker)) != 0 ||
+            !impl.SendBrokerPacket(&hello, sizeof(hello))) {
+          XELOGW("SteamNet: local handshake failed ({})", WSAGetLastError());
+          break;
+        }
+        XELOGI("SteamNet: helper listening on loopback port {}", ntohs(broker.sin_port));
         impl.local_steam_id = status.local_steam_id;
         impl.peer_count.store(status.peer_count);
         initialized = true;

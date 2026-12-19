@@ -14,7 +14,6 @@ namespace kernel {
 namespace steam_net_broker {
 
 constexpr uint32_t kMagic = 0x42534E58;  // XNSB
-constexpr uint16_t kPort = 49823;
 constexpr uint32_t kSteamPacketMagic = 0x31534E58;  // XNS1
 constexpr int kSteamChannel = 0;
 

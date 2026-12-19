@@ -152,7 +152,7 @@ int RunBroker(uint64_t token, uint16_t client_port, HANDLE parent) {
   sockaddr_in local = {};
   local.sin_family = AF_INET;
   local.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-  local.sin_port = htons(xe::kernel::steam_net_broker::kPort);
+  local.sin_port = 0;  // Let Windows select an available, non-reserved port.
   if (bind(socket, reinterpret_cast<const sockaddr*>(&local), sizeof(local)) !=
       0) {
     closesocket(socket);
@@ -170,7 +170,15 @@ int RunBroker(uint64_t token, uint16_t client_port, HANDLE parent) {
   bool running = true;
   std::array<char, kMaxDatagramSize> buffer = {};
 
+  // Announce our endpoint to the parent until its authenticated Hello arrives.
+  const auto started = GetTickCount64();
+  auto announce_at = started;
   while (running && WaitForSingleObject(parent, 0) == WAIT_TIMEOUT) {
+    if (!client_connected && GetTickCount64() >= announce_at) {
+      if (GetTickCount64() - started >= 12000) break;
+      SendStatus(socket, client, token, local_steam_id, 0);
+      announce_at = GetTickCount64() + 100;
+    }
     fd_set read_set;
     FD_ZERO(&read_set);
     FD_SET(socket, &read_set);
@@ -188,8 +196,8 @@ int RunBroker(uint64_t token, uint16_t client_port, HANDLE parent) {
         std::memcpy(&header, buffer.data(), sizeof(header));
         if (header.magic == xe::kernel::steam_net_broker::kMagic &&
             header.token == token &&
-            sender.sin_addr.s_addr == htonl(INADDR_LOOPBACK)) {
-          client = sender;
+            sender.sin_addr.s_addr == client.sin_addr.s_addr &&
+            sender.sin_port == client.sin_port) {
           client_connected = true;
           if (header.type == Type::Hello) {
             size_t connected = 0;
